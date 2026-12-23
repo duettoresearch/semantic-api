@@ -33,7 +33,7 @@ git show <release-tag>:catalog/revpar.yaml > released.yaml
 uv run --locked python lint.py tests/fixtures/openapi.yaml catalog/revpar.yaml --released released.yaml
 ```
 
-To lint another API, give its OpenAPI file (YAML or JSON) as the first argument. One of `--released` and `--unreleased` is required, so the comparison cannot be left out by accident.
+To lint another API, give its OpenAPI file (YAML or JSON) as the first argument. Bundle it into one file first: the linter never fetches a URL or reads a file named by a `$ref`, and fails on such a reference. One of `--released` and `--unreleased` is required, so the comparison cannot be left out by accident.
 
 | Exit status | Meaning |
 |---|---|
@@ -51,7 +51,7 @@ Each fault T1 to T9 has its own test. The test lints clean input, plants the fau
 
 ## What the linter proves
 
-`lint.py` checks the contract, its examples and the catalog.
+`lint.py` checks the contract, its examples and the catalog. It checks every response, and the requests that webhooks and callbacks send.
 
 | Fault | Checked rule |
 |---|---|

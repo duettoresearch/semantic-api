@@ -15,7 +15,9 @@ from typing import Any
 
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
-from openapi_spec_validator import validate as validate_openapi
+from jsonschema_path import SchemaPath
+from openapi_spec_validator.shortcuts import get_validator_cls
+from referencing import Registry
 
 Node = dict[str, Any]  # parsed YAML has no narrower static type
 
@@ -25,6 +27,10 @@ NOT_SENT = {"qualifiers", "source"}  # catalog attributes a response leaves out
 IDENTITY = ("unit", "aggregation", "qualifiers")  # a change to these needs a new id
 TOLERANCE = 0.005 + 1e-9  # a ratio may be rounded to cents
 METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+REF_KEYS = ("$ref", "$dynamicRef", "$recursiveRef")
+# Keywords whose value maps free names to objects, so a key below them is a name and not a keyword.
+NAME_MAPS = {"properties", "patternProperties", "dependentSchemas", "$defs", "definitions", "schemas", "responses", "parameters",
+             "requestBodies", "headers", "pathItems", "callbacks", "links", "content", "paths", "webhooks"}
 UNFOLLOWED_LISTS = {"oneOf", "anyOf", "prefixItems"}
 UNFOLLOWED_MAPS = {"patternProperties", "dependentSchemas"}
 UNFOLLOWED = {"additionalProperties", "unevaluatedProperties", "unevaluatedItems",
@@ -111,7 +117,7 @@ def load(path: Path) -> Node:
     """Read one YAML or JSON mapping, or raise InputError."""
     try:
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader)  # noqa: S506 - SafeLoader subclass
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+    except (OSError, ValueError, yaml.YAMLError) as e:  # ValueError: bad UTF-8, or a number too long to parse
         raise InputError(f"{path}: cannot read: {' '.join(str(e).split())}") from e
     if not isinstance(data, dict):
         raise InputError(f"{path}: expected a mapping, found {type(data).__name__}")
@@ -177,7 +183,7 @@ class ContractLinter:
     def run(self) -> list[str]:
         self.check_bindings()
         measured = 0
-        for where, media in self.responses():
+        for where, media in self.bodies():
             schema = media.get("schema", {})
             expected = self.reachable(schema, where, named=False, followed=True, seen=frozenset())
             if expected:
@@ -208,38 +214,49 @@ class ContractLinter:
             raise InputError(f"$ref {ref} is not an object")
         return found
 
-    def responses(self) -> Iterator[tuple[str, Node]]:
-        for path, item in self.doc.get("paths", {}).items():
+    def bodies(self) -> Iterator[tuple[str, Node]]:
+        """Every body the API sends: responses, and the requests of webhooks and callbacks."""
+        yield from self.path_items(without_extensions(self.doc.get("paths", {})), sends_request=False)
+        yield from self.path_items(self.doc.get("webhooks", {}), sends_request=True)
+
+    def path_items(self, items: Node, *, sends_request: bool) -> Iterator[tuple[str, Node]]:
+        for path, item in items.items():
             for method, op in self.resolve(item).items():
                 if method not in METHODS:
                     continue
-                for status, response in op.get("responses", {}).items():
-                    for media in self.resolve(response).get("content", {}).values():
-                        yield f"{op.get('operationId', f'{method} {path}')} {status}", media
+                name = op.get("operationId", f"{method} {path}")
+                sent = dict(without_extensions(op.get("responses", {})))
+                if sends_request and "requestBody" in op:
+                    sent["request"] = op["requestBody"]
+                for status, body in sent.items():
+                    for media in self.resolve(body).get("content", {}).values():
+                        yield f"{name} {status}", media
+                for callback in op.get("callbacks", {}).values():
+                    yield from self.path_items(without_extensions(self.resolve(callback)), sends_request=True)
 
     # --- bindings: T5 and T6 ---
 
     def check_bindings(self) -> None:
         bound: dict[str, str] = {}
 
-        def walk(node: Any, where: str) -> None:
+        def walk(node: Any, where: str, names: bool = False) -> None:
             if isinstance(node, list):
                 for i, x in enumerate(node):
                     walk(x, f"{where}/{i}")
             if not isinstance(node, dict):
                 return
-            if node.get("$ref") == METRIC or "x-concept" in node:
+            if not names and (node.get("$ref") == METRIC or "x-concept" in node):
                 self.check_binding(node, where)
-            props = node.get("properties")
+            props = None if names else node.get("properties")
             for name, p in props.items() if isinstance(props, dict) else ():
                 cid = p.get("x-concept") if isinstance(p, dict) else None
                 if isinstance(cid, str) and bound.setdefault(name, cid) != cid:
                     self.errs.append(f"T5 one field name, two concepts: {name} means {bound[name]} and {cid}")
             for k, x in node.items():
-                if k not in ("example", "examples"):
-                    walk(x, f"{where}/{k}")
+                if names or k not in ("example", "examples"):
+                    walk(x, f"{where}/{k}", names=not names and k in NAME_MAPS)
 
-        walk({k: self.doc.get(k, {}) for k in ("components", "paths")}, "#")
+        walk({k: self.doc.get(k, {}) for k in ("components", "paths", "webhooks")}, "#")
 
     def check_binding(self, node: Node, where: str) -> None:
         cid = node.get("x-concept")
@@ -295,6 +312,8 @@ class ContractLinter:
             if "value" not in ex:
                 raise InputError(f"{where}: an example has no inline value")
             examples.append(ex["value"])
+        if "None" in expected:
+            self.errs.append(f"T6 unbound measure: {where} sends a measure that has no x-concept")
         used: set[str] = set()
         for example in examples:
             used |= self.check_example(where, schema, example)
@@ -312,16 +331,16 @@ class ContractLinter:
                     bad_values.add(f"{at}.{name}")
                     self.errs.append(f"T4 state and value disagree: {where} {at}.{name}: {message}")
         validator = Draft202012Validator({"allOf": [schema], "components": self.doc.get("components", {})},
-                                         format_checker=FormatChecker())
+                                         format_checker=FormatChecker(), registry=Registry())
         for e in validator.iter_errors(example):
             if not any(e.json_path == p or e.json_path.startswith(p + ".") for p in bad_values):
                 self.errs.append(f"SCHEMA: {where} {e.json_path}: {e.message[:120]}")
         for at, fields in rows.items():
             self.check_ratios(f"{where} {at}", at, fields, bad_values)
         used = {cid for fields in rows.values() for cid, _ in fields.values() if cid in self.concepts}
-        if isinstance(example, dict):
-            self.check_semantics(where, example.get("semantics"), used)
-            self.check_qualifiers(where, example.get("qualifiers"), used)
+        envelope = example if isinstance(example, dict) else {}  # a list has no place for them, so it fails
+        self.check_semantics(where, envelope.get("semantics"), used)
+        self.check_qualifiers(where, envelope.get("qualifiers"), used)
         return used
 
     def measures(self, schema: Node, value: Any, at: str, out: dict[str, dict[str, tuple[str, Any]]]) -> None:
@@ -405,18 +424,53 @@ class ContractLinter:
             self.errs.append(f"QUALIFIER: {where}: {name} is sent, but no concept in the response declares it")
 
 
+def without_extensions(node: Node) -> Node:
+    """Drop `x-` keys from an object whose other keys are paths, statuses or callback expressions."""
+    return {k: v for k, v in node.items() if not k.startswith("x-")}
+
+
+def refuse_external_refs(node: Any, where: str = "#") -> None:
+    """Raise InputError on a reference to a URL or a file. It must run before any library sees the contract."""
+    if isinstance(node, dict):
+        for key in REF_KEYS:
+            ref = node.get(key)
+            if isinstance(ref, str) and not ref.startswith("#"):
+                raise InputError(f"{where}: external {key} {ref!r} is not followed; bundle the contract into one file")
+        for key, sub in node.items():
+            refuse_external_refs(sub, f"{where}/{key}")
+    elif isinstance(node, list):
+        for i, sub in enumerate(node):
+            refuse_external_refs(sub, f"{where}/{i}")
+
+
+def openapi_fault(contract: Node) -> str | None:
+    """Say why the contract is not valid OpenAPI, or None."""
+    if isinstance(contract.get("paths"), dict):  # the validator fails on `x-` keys here, which OpenAPI allows
+        contract = contract | {"paths": without_extensions(contract["paths"])}
+    try:
+        # No handlers: the validator cannot fetch a URL or read a file.
+        get_validator_cls(contract)(SchemaPath.from_dict(contract, handlers={})).validate()
+    except Exception as e:  # noqa: BLE001 - any validator failure means the contract is not usable
+        return f"OPENAPI: {type(e).__name__}: {(str(e).splitlines() or ['no message'])[0]}"
+    return None
+
+
 def state_fault(value: Any) -> str | None:
     """Say why a MetricValue is not a legal state and value pair, or None."""
     if not isinstance(value, dict) or "state" not in value or "value" not in value:
         return "state or value is missing"
     state, number = value["state"], value["value"]
-    if state not in STATES:
+    if not isinstance(state, str) or state not in STATES:
         return f"unknown state {state!r}"
     if state != "present":
         return None if number is None else f"{state} with the value {number!r}"
-    if isinstance(number, bool) or not isinstance(number, int | float) or not math.isfinite(number):
+    if isinstance(number, bool) or not isinstance(number, int | float):
         return f"present with the value {number!r}"
-    return None
+    try:
+        finite = math.isfinite(number)
+    except OverflowError:
+        finite = False
+    return None if finite else "present with a value that is not a finite number"
 
 
 def ratio_states(top: Node, bottom: Node) -> set[str]:
@@ -436,10 +490,9 @@ def lint(contract: Node, catalog: Node, released: Node | None) -> list[str]:
         errs += [f"released {e}" for e in check_catalog(released)]
     if errs:
         return errs
-    try:
-        validate_openapi(contract)
-    except Exception as e:  # noqa: BLE001 - any validator failure means the contract is not usable
-        return [f"OPENAPI: {type(e).__name__}: {(str(e).splitlines() or ['no message'])[0]}"]
+    refuse_external_refs(contract)
+    if fault := openapi_fault(contract):
+        return [fault]
     errs = ContractLinter(contract, catalog).run()
     return errs + (check_compat(catalog, released) if released is not None else [])
 
@@ -457,6 +510,9 @@ def main() -> int:
         errs = lint(load(args.contract), load(args.catalog), released)
     except (InputError, RecursionError) as e:
         print(f"INPUT: {e}")
+        return 2
+    except Exception as e:  # noqa: BLE001 - an input the linter cannot handle must fail, without a traceback
+        print(f"INPUT: cannot check this input: {type(e).__name__}")
         return 2
     if errs:
         print("\n".join(errs))

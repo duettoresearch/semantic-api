@@ -6,7 +6,9 @@ Every test runs the real command, so the exit status is part of what is proven.
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -232,6 +234,161 @@ def test_the_released_catalog_cannot_be_forgotten() -> None:
                           capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 2
     assert "--released --unreleased is required" in done.stderr
+
+
+# --- review round 1, findings B1 to B8 (ar-Tkz@1223) ---
+
+METRIC_REF = {"$ref": "#/components/schemas/MetricValue"}
+
+
+def media(contract: Node, path: str) -> Node:
+    return contract["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]
+
+
+def assert_fault(result: tuple[int, list[str]], *parts: str) -> None:
+    status, out = result
+    assert status == 1, out
+    assert any(all(part in line for part in parts) for line in out), out
+
+
+@pytest.mark.parametrize("name", ["example", "examples"])
+def test_b1_unbound_measure_in_a_property_named_like_a_keyword(tmp_path: Path, name: str) -> None:
+    def plant(c: Node, _: Node) -> None:
+        schema(c, "BookingsValues")["properties"][name] = METRIC_REF
+        example(c, "/bookings/summary")[name] = {"state": "present", "value": 12345}
+    assert_fault(lint_planted(tmp_path, plant), "T6 unbound measure", f"BookingsValues/properties/{name} ")
+
+
+def test_b1_unbound_measure_in_a_component_schema_named_examples(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        c["components"]["schemas"]["examples"] = {"type": "object", "properties": {"x": METRIC_REF}}
+    assert_only(lint_planted(tmp_path, plant), "T6 unbound measure", "schemas/examples/properties/x")
+
+
+def test_b1_example_data_is_not_read_as_schema(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        schema(c, "Concept")["example"] = {"properties": {"x": METRIC_REF}}
+    assert lint_planted(tmp_path, plant)[0] == 0
+
+
+def test_b2_array_response_has_no_place_for_semantics_and_qualifiers(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        body = media(c, "/bookings/summary")
+        body["schema"] = {"type": "array", "items": {"$ref": "#/components/schemas/BookingsValues"}}
+        body["example"] = [{k: body["example"][k] for k in schema(c, "BookingsValues")["properties"]}]
+    result = lint_planted(tmp_path, plant)
+    assert_fault(result, "SEMANTICS", "getBookingsSummary", "no semantics.concepts")
+    assert_fault(result, "QUALIFIER", "getBookingsSummary", "currency is missing")
+
+
+def _webhook(c: Node, body: Node) -> None:
+    c["webhooks"] = {"x-nightly": {"post": {"operationId": "hook", "responses": {"200": body}}}}
+
+
+def _webhook_request(c: Node, body: Node) -> None:
+    c["webhooks"] = {"nightly": {"post": {"operationId": "hook", "requestBody": {"content": body["content"]},
+                                          "responses": {"204": {"description": "Received"}}}}}
+
+
+def _callback(c: Node, body: Node) -> None:
+    c["paths"]["/market/summary"]["get"]["callbacks"] = {"done": {"{$request.query.url}": {
+        "post": {"operationId": "hook", "responses": {"200": body}}}}}
+
+
+@pytest.mark.parametrize("place", [_webhook, _webhook_request, _callback])
+def test_b3_wrong_ratio_outside_paths(tmp_path: Path, place: Callable[[Node, Node], None]) -> None:
+    def plant(c: Node, _: Node) -> None:
+        body = json.loads(json.dumps(c["paths"]["/market/summary"]["get"]["responses"]["200"]))
+        body["content"]["application/json"]["example"]["marketRevpar"]["value"] = 1
+        place(c, body)
+    assert_only(lint_planted(tmp_path, plant), "T2 ratio does not recompute", "hook", "marketRevpar is 1")
+
+
+@pytest.fixture
+def server() -> Iterator[tuple[str, list[str]]]:
+    hits: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"type": "object"}')
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    http = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{http.server_port}/probe", hits
+    http.shutdown()
+    http.server_close()
+
+
+@pytest.mark.parametrize("keyword", ["$ref", "$dynamicRef"])
+def test_b4_never_fetches_a_url(tmp_path: Path, server: tuple[str, list[str]], keyword: str) -> None:
+    url, hits = server
+
+    def plant(c: Node, _: Node) -> None:
+        schema(c, "Concept")["properties"]["label"] = {keyword: url, "default": "x"}
+    status, out = lint_planted(tmp_path, plant)
+    assert hits == []
+    assert status == 2, out
+    assert "external" in out[0] and url in out[0], out
+
+
+@pytest.mark.parametrize("scheme", ["file://", ""])
+def test_b4_never_reads_a_referenced_file(tmp_path: Path, scheme: str) -> None:
+    secret = tmp_path / "secret.yaml"
+    secret.write_text("canary-local-file-content")
+
+    def plant(c: Node, _: Node) -> None:
+        c["components"]["schemas"]["Ext"] = {"$ref": f"{scheme}{secret}"}
+    status, out = lint_planted(tmp_path, plant)
+    assert not any("canary" in line for line in out), out
+    assert status == 2, out
+    assert "external" in out[0] and str(secret) in out[0], out
+
+
+def test_b5_extension_under_responses_is_legal(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        c["paths"]["/market/summary"]["get"]["responses"]["x-note"] = "hello"
+    assert lint_planted(tmp_path, plant)[0] == 0
+
+
+@pytest.mark.parametrize("state", [["present"], {"a": 1}, None])
+def test_b6_state_that_is_not_text(tmp_path: Path, state: object) -> None:
+    def plant(c: Node, _: Node) -> None:
+        example(c, "/market/summary")["propertyRevenue"] = {"state": state, "value": 1}
+    assert_only(lint_planted(tmp_path, plant), "T4 state and value disagree", "propertyRevenue: unknown state")
+
+
+def test_b7_number_too_large_to_use(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        example(c, "/market/summary")["propertyRevenue"] = {"state": "present", "value": 10**400}
+    assert_only(lint_planted(tmp_path, plant), "T4 state and value disagree", "propertyRevenue: present with")
+
+
+def test_b7_number_too_long_to_read(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(f"value: {'9' * 5000}\n")
+    status, out = run(bad, CATALOG, "--unreleased")
+    assert (status, len(out)) == (2, 1), out
+    assert "cannot read" in out[0]
+
+
+def test_b8_extension_under_paths_is_legal(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        c["paths"]["x-note"] = "hello"
+    assert lint_planted(tmp_path, plant)[0] == 0
+
+
+def test_b8_measures_beside_an_extension_are_still_checked(tmp_path: Path) -> None:
+    def plant(c: Node, _: Node) -> None:
+        c["paths"]["x-note"] = "hello"
+        c["paths"]["/market/summary"]["get"]["responses"]["x-note"] = "hello"
+        example(c, "/market/summary")["marketRevpar"]["value"] = 1
+    assert_only(lint_planted(tmp_path, plant), "T2 ratio does not recompute", "marketRevpar is 1")
 
 
 # --- catalog rulings (ar-Tkz@1223) ---
