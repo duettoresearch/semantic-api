@@ -3,9 +3,9 @@
 # `source` points at the pilot repository agentic-bi, commit 0bafe34.
 #
 # Settled by the pilot owner (tm-agentic-bi) and the Architect, ar-Tkz@1223:
-#   - Capacity over all nights and over booked nights only are different ids.
-#   - The booked-nights ratio is not RevPAR and must not be named so.
-# Provisional: the id and label of revenue_per_capacity_booked_nights.
+#   - Capacity over all nights and over nights with bookings only are different ids.
+#   - The ratio over nights with bookings is labelled RevPAR, and its label names the
+#     difference. "Booked nights" is avoided: it could mean sold room nights, as in ADR.
 # Not stated in the source, so not guessed here:
 #   - market and adjusted: whether revenue is net or gross.
 #   - adjusted: the currency, its basis, and how capacity is adjusted.
@@ -42,12 +42,13 @@ concepts:
     aggregation: {kind: sum}
     qualifiers: {}
     source: semantic/model.yaml definitions, capacity all_nights
-  hotel.bookings.capacity_booked_nights:
+  hotel.bookings.capacity_nights_with_bookings:
     revision: 1
     label: Physical capacity, nights with bookings only
     definition: >-
-      Physical rooms, summed once per property and night over only the nights
-      that have bookings. Nights without bookings are left out.
+      Physical rooms, summed once per property and night over only the nights that
+      have a booking row in the queried group. Nights with no booking row in the
+      group are left out.
     broader: hotel.rooms_performance
     unit: {kind: count, code: room_night}
     aggregation: {kind: sum}
@@ -67,19 +68,21 @@ concepts:
       denominator: hotel.bookings.capacity_all_nights
     qualifiers: *bookings_money
     source: semantic/views/bookings.view.yaml revpar, capacity all_nights
-  hotel.bookings.revenue_per_capacity_booked_nights:
+  hotel.bookings.revpar_nights_with_bookings:
     revision: 1
-    label: Accommodation revenue per room, nights with bookings only
+    label: RevPAR (nights with bookings only)
     definition: >-
       Accommodation revenue on the books at the as-of date, divided by physical
-      room capacity over only the nights that have bookings. This is not RevPAR,
-      because nights without bookings are left out of the capacity.
+      room capacity over only the nights that have a booking row in the queried
+      group. Nights with no booking row in the group are left out of the capacity,
+      so the value can be higher than RevPAR over all nights and can change with
+      the grouping.
     broader: hotel.rooms_performance
     unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night_with_bookings}
     aggregation:
       kind: ratio
       numerator: hotel.bookings.accommodation_revenue
-      denominator: hotel.bookings.capacity_booked_nights
+      denominator: hotel.bookings.capacity_nights_with_bookings
     qualifiers: *bookings_money
     source: semantic/views/bookings.view.yaml revpar, capacity booked_nights
 

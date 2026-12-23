@@ -18,7 +18,7 @@ from lint import load, ratio_states  # noqa: E402
 
 CONTRACT = ROOT / "tests/fixtures/openapi.yaml"
 CATALOG = ROOT / "catalog/revpar.yaml"
-NOT_IN_CONTRACT = "hotel.bookings.revenue_per_capacity_booked_nights"  # so only the compatibility check sees it
+NOT_IN_CONTRACT = "hotel.bookings.revpar_nights_with_bookings"  # so only the compatibility check sees it
 
 Node = dict[str, Any]
 Plant = Callable[[Node, Node], object]
@@ -236,10 +236,12 @@ def test_the_released_catalog_cannot_be_forgotten() -> None:
 
 # --- catalog rulings (ar-Tkz@1223) ---
 
-def test_only_full_capacity_measures_are_named_revpar() -> None:
+def test_revpar_over_nights_with_bookings_is_separate_and_says_how_it_differs() -> None:
     concepts = load(CATALOG)["concepts"]
-    named = {cid for cid, c in concepts.items() if "revpar" in f"{cid} {c['label']}".casefold()}
-    assert named == {"hotel.bookings.revpar", "hotel.market.revpar", "hotel.adjusted.revpar"}
-    booked = concepts[NOT_IN_CONTRACT]
-    assert "This is not RevPAR" in booked["definition"]
-    assert booked["broader"] == "hotel.rooms_performance"
+    booked, full = concepts[NOT_IN_CONTRACT], concepts["hotel.bookings.revpar"]
+    assert booked["label"] == "RevPAR (nights with bookings only)"
+    assert "left out of the capacity, so the value can be higher than RevPAR over all nights " \
+        "and can change with the grouping" in booked["definition"]
+    assert booked["aggregation"]["numerator"] == full["aggregation"]["numerator"]
+    assert booked["aggregation"]["denominator"] == "hotel.bookings.capacity_nights_with_bookings"
+    assert full["aggregation"]["denominator"] == "hotel.bookings.capacity_all_nights"

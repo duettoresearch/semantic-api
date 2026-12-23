@@ -38,7 +38,7 @@ Rules:
 1. The definition must say what is counted, over which population and which dates.
 2. If the source does not state a fact, the definition must say so. Do not guess.
 3. Two concepts must not share a label. A label must tell similar measures apart without the definition.
-4. A measure must not carry a well-known name that it does not meet. A ratio whose capacity leaves out nights without bookings is not RevPAR. Neither its id nor its label may say RevPAR.
+4. A variant of a well-known measure must have its own id, and its label must name the difference. Example: `RevPAR (nights with bookings only)`.
 
 ## 4. How a field binds to a concept
 
@@ -131,8 +131,8 @@ A plain number that becomes an object is a change of row shape. An existing API 
 
 Settled for the pilot (ar-Tkz@1223):
 
-- The pilot uses the label RevPAR for four meanings, so there are four ids. Three are RevPAR: `hotel.bookings.revpar`, `hotel.market.revpar` and `hotel.adjusted.revpar`.
-- The fourth counts only nights with bookings: `hotel.bookings.revenue_per_capacity_booked_nights`. Its id and label are provisional.
+- The pilot uses the label RevPAR for four meanings, so there are four ids: `hotel.bookings.revpar`, `hotel.bookings.revpar_nights_with_bookings`, `hotel.market.revpar` and `hotel.adjusted.revpar`.
+- The two bookings ids stay separate because their denominators differ. One counts every night in the period, the other only nights with a booking row in the queried group.
 
 Open:
 
