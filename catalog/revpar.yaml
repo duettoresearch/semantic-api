@@ -1,0 +1,165 @@
+# Concept catalog for RevPAR and its parts. Rules: docs/profile.md.
+# Unreleased draft: ids become permanent at the first release.
+# `source` points at the pilot repository agentic-bi, commit 0bafe34.
+#
+# Settled by the pilot owner (tm-agentic-bi) and the Architect, ar-Tkz@1223:
+#   - Capacity over all nights and over booked nights only are different ids.
+#   - The booked-nights ratio is not RevPAR and must not be named so.
+# Provisional: the id and label of revenue_per_capacity_booked_nights.
+# Not stated in the source, so not guessed here:
+#   - market and adjusted: whether revenue is net or gross.
+#   - adjusted: the currency, its basis, and how capacity is adjusted.
+version: 0.1.0
+concepts:
+  hotel.rooms_performance:
+    revision: 1
+    label: Rooms performance
+    definition: Group of measures of how well a hotel sells its rooms. It is not a measure.
+
+  # Bookings: reservations on the books, physical capacity.
+  hotel.bookings.accommodation_revenue:
+    revision: 1
+    label: Bookings accommodation revenue
+    definition: >-
+      Room revenue of reservations on the books at the as-of date, for the stay
+      dates. Ancillary revenue and cancellation fees are not included.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency}
+    aggregation: {kind: sum}
+    qualifiers: &bookings_money
+      currency: {code: iso_4217}
+      currencyBasis: {values: [group_default, property_local], default: group_default}
+      revenueBasis: {values: [net, gross], default: net}
+    source: semantic/views/bookings.view.yaml accommodation_revenue
+  hotel.bookings.capacity_all_nights:
+    revision: 1
+    label: Physical capacity, all nights
+    definition: >-
+      Physical rooms, summed once per property and night over every night in the
+      period, with or without bookings.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum}
+    qualifiers: {}
+    source: semantic/model.yaml definitions, capacity all_nights
+  hotel.bookings.capacity_booked_nights:
+    revision: 1
+    label: Physical capacity, nights with bookings only
+    definition: >-
+      Physical rooms, summed once per property and night over only the nights
+      that have bookings. Nights without bookings are left out.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum}
+    qualifiers: {}
+    source: semantic/model.yaml definitions, capacity booked_nights
+  hotel.bookings.revpar:
+    revision: 1
+    label: Bookings RevPAR
+    definition: >-
+      Accommodation revenue on the books at the as-of date, divided by physical
+      room capacity over every night in the period.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night}
+    aggregation:
+      kind: ratio
+      numerator: hotel.bookings.accommodation_revenue
+      denominator: hotel.bookings.capacity_all_nights
+    qualifiers: *bookings_money
+    source: semantic/views/bookings.view.yaml revpar, capacity all_nights
+  hotel.bookings.revenue_per_capacity_booked_nights:
+    revision: 1
+    label: Accommodation revenue per room, nights with bookings only
+    definition: >-
+      Accommodation revenue on the books at the as-of date, divided by physical
+      room capacity over only the nights that have bookings. This is not RevPAR,
+      because nights without bookings are left out of the capacity.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night_with_bookings}
+    aggregation:
+      kind: ratio
+      numerator: hotel.bookings.accommodation_revenue
+      denominator: hotel.bookings.capacity_booked_nights
+    qualifiers: *bookings_money
+    source: semantic/views/bookings.view.yaml revpar, capacity booked_nights
+
+  # Market: the property's own figures as reported to STR.
+  hotel.market.property_revenue:
+    revision: 1
+    label: Market property revenue
+    definition: >-
+      The property's own accommodation revenue as reported to STR, for past stay
+      dates. The source does not state whether it is net or gross.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency}
+    aggregation: {kind: sum}
+    qualifiers: &market_money
+      currency: {code: iso_4217}
+      currencyBasis: {values: [property_local], default: property_local}
+    source: semantic/views/market.view.yaml property_revenue
+  hotel.market.property_capacity:
+    revision: 1
+    label: Market property capacity
+    definition: The property's own rooms available as reported to STR, once per past stay night.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum}
+    qualifiers: {}
+    source: semantic/views/market.view.yaml property_capacity
+  hotel.market.revpar:
+    revision: 1
+    label: Market RevPAR
+    definition: >-
+      The property's own revenue divided by its own capacity, both as reported to
+      STR, for past stay dates. The source does not state whether revenue is net
+      or gross.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: str_reported_room_night}
+    aggregation:
+      kind: ratio
+      numerator: hotel.market.property_revenue
+      denominator: hotel.market.property_capacity
+    qualifiers: *market_money
+    source: semantic/views/market.view.yaml revpar
+
+  # Adjusted capacity: amounts are withheld in the pilot.
+  hotel.adjusted.room_revenue:
+    revision: 1
+    label: Room revenue, adjusted-capacity source
+    definition: >-
+      Room revenue from the source that reports adjusted capacity. The source does
+      not state the currency, its basis, or whether revenue is net or gross.
+      Amounts are withheld.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency}
+    aggregation: {kind: sum}
+    qualifiers: &adjusted_money
+      currency: {code: iso_4217}
+      currencyBasis: {values: [not_stated], default: not_stated}
+    source: semantic/views/duetto.view.yaml revenue
+  hotel.adjusted.capacity:
+    revision: 1
+    label: Adjusted capacity
+    definition: >-
+      Adjusted room capacity, summed over nights. The source does not state how
+      capacity is adjusted.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum}
+    qualifiers: {}
+    source: semantic/views/duetto.view.yaml capacity
+  hotel.adjusted.revpar:
+    revision: 1
+    label: Adjusted-capacity RevPAR
+    definition: >-
+      Room revenue divided by adjusted capacity. The source does not state how
+      capacity is adjusted, the currency, its basis, or whether revenue is net or
+      gross. Amounts are withheld.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: adjusted_room_night}
+    aggregation:
+      kind: ratio
+      numerator: hotel.adjusted.room_revenue
+      denominator: hotel.adjusted.capacity
+    qualifiers: *adjusted_money
+    source: semantic/views/duetto.view.yaml revpar
