@@ -1,0 +1,326 @@
+# Clean contract used by the linter tests. Every number is synthetic.
+openapi: 3.1.2
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: RevPAR API (synthetic example)
+  version: 0.1.0
+paths:
+  /concepts/{conceptId}:
+    get:
+      operationId: getConcept
+      summary: Read one catalog entry
+      parameters:
+        - {name: conceptId, in: path, required: true, description: Concept id, schema: {type: string}}
+      responses:
+        "200":
+          description: The entry in the current catalog
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Concept"}
+  /bookings/daily:
+    get:
+      operationId: getBookingsDaily
+      summary: Bookings RevPAR and its parts for each stay date
+      responses:
+        "200":
+          description: One row per stay date
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BookingsDaily"}
+              example:
+                semantics: &bookings
+                  catalogVersion: 0.1.0
+                  concepts:
+                    hotel.bookings.revpar:
+                      revision: 1
+                      label: Bookings RevPAR
+                      definition: Accommodation revenue on the books at the as-of date, divided by physical room capacity
+                        over every night in the period.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: money
+                        currencyFrom: qualifiers.currency
+                        per: physical_room_night
+                      aggregation:
+                        kind: ratio
+                        numerator: hotel.bookings.accommodation_revenue
+                        denominator: hotel.bookings.capacity_all_nights
+                      href: /concepts/hotel.bookings.revpar
+                    hotel.bookings.accommodation_revenue:
+                      revision: 1
+                      label: Bookings accommodation revenue
+                      definition: Room revenue of reservations on the books at the as-of date, for the stay dates. Ancillary
+                        revenue and cancellation fees are not included.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: money
+                        currencyFrom: qualifiers.currency
+                      aggregation:
+                        kind: sum
+                      href: /concepts/hotel.bookings.accommodation_revenue
+                    hotel.bookings.capacity_all_nights:
+                      revision: 1
+                      label: Physical capacity, all nights
+                      definition: Physical rooms, summed once per property and night over every night in the period, with
+                        or without bookings.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: count
+                        code: room_night
+                      aggregation:
+                        kind: sum
+                      href: /concepts/hotel.bookings.capacity_all_nights
+                qualifiers: &group_net {currency: USD, currencyBasis: group_default, revenueBasis: net}
+                provenance: &pms {source: synthetic-pms, snapshotId: snap-0042, asOf: "2030-03-08T00:00:00Z"}
+                rows:
+                  - stayDate: "2030-03-01"
+                    bookingsRevpar: {state: present, value: 90}
+                    accommodationRevenue: {state: present, value: 9000}
+                    physicalCapacity: {state: present, value: 100}
+                  - stayDate: "2030-03-02"  # half the rooms, so the mean of ratios is wrong
+                    bookingsRevpar: {state: present, value: 20}
+                    accommodationRevenue: {state: present, value: 1000}
+                    physicalCapacity: {state: present, value: 50}
+                  - stayDate: "2030-03-03"  # a measured zero
+                    bookingsRevpar: {state: present, value: 0}
+                    accommodationRevenue: {state: present, value: 0}
+                    physicalCapacity: {state: present, value: 100}
+                  - stayDate: "2030-03-04"  # revenue never arrived
+                    bookingsRevpar: {state: not_captured, value: null, reason: no_source}
+                    accommodationRevenue: {state: not_captured, value: null, reason: no_source}
+                    physicalCapacity: {state: present, value: 100}
+                  - stayDate: "2030-03-05"  # closed, so nothing to divide by
+                    bookingsRevpar: {state: not_applicable, value: null, reason: zero_denominator}
+                    accommodationRevenue: {state: present, value: 0}
+                    physicalCapacity: {state: present, value: 0}
+                  - stayDate: "2030-03-06"  # no value, and the producer cannot tell why
+                    bookingsRevpar: {state: unavailable, value: null}
+                    accommodationRevenue: {state: unavailable, value: null}
+                    physicalCapacity: {state: unavailable, value: null}
+  /bookings/summary:
+    get:
+      operationId: getBookingsSummary
+      summary: Bookings RevPAR over 2030-03-01 and 2030-03-02, as a ratio of sums
+      responses:
+        "200":
+          description: One value for the period
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/BookingsSummary"}
+              example:
+                semantics: *bookings
+                qualifiers: *group_net
+                provenance: *pms
+                bookingsRevpar: {state: present, value: 66.67}
+                accommodationRevenue: {state: present, value: 10000}
+                physicalCapacity: {state: present, value: 150}
+  /market/summary:
+    get:
+      operationId: getMarketSummary
+      summary: Market RevPAR for past stay dates
+      responses:
+        "200":
+          description: One value for the period
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MarketSummary"}
+              example:
+                semantics:
+                  catalogVersion: 0.1.0
+                  concepts:
+                    hotel.market.revpar:
+                      revision: 1
+                      label: Market RevPAR
+                      definition: The property's own revenue divided by its own capacity, both as reported to STR, for past
+                        stay dates. The source does not state whether revenue is net or gross.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: money
+                        currencyFrom: qualifiers.currency
+                        per: str_reported_room_night
+                      aggregation:
+                        kind: ratio
+                        numerator: hotel.market.property_revenue
+                        denominator: hotel.market.property_capacity
+                      href: /concepts/hotel.market.revpar
+                    hotel.market.property_revenue:
+                      revision: 1
+                      label: Market property revenue
+                      definition: The property's own accommodation revenue as reported to STR, for past stay dates. The
+                        source does not state whether it is net or gross.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: money
+                        currencyFrom: qualifiers.currency
+                      aggregation:
+                        kind: sum
+                      href: /concepts/hotel.market.property_revenue
+                    hotel.market.property_capacity:
+                      revision: 1
+                      label: Market property capacity
+                      definition: The property's own rooms available as reported to STR, once per past stay night.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: count
+                        code: room_night
+                      aggregation:
+                        kind: sum
+                      href: /concepts/hotel.market.property_capacity
+                qualifiers: {currency: EUR, currencyBasis: property_local}
+                provenance: {source: synthetic-str, snapshotId: snap-0007, asOf: "2030-03-08T00:00:00Z"}
+                marketRevpar: {state: present, value: 80}
+                propertyRevenue: {state: present, value: 8000}
+                propertyCapacity: {state: present, value: 100}
+  /adjusted/summary:
+    get:
+      operationId: getAdjustedSummary
+      summary: Adjusted-capacity RevPAR, with amounts withheld
+      responses:
+        "200":
+          description: One value for the period
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdjustedSummary"}
+              example:
+                semantics:
+                  catalogVersion: 0.1.0
+                  concepts:
+                    hotel.adjusted.revpar:
+                      revision: 1
+                      label: Adjusted-capacity RevPAR
+                      definition: Room revenue divided by adjusted capacity. The source does not state how capacity is adjusted,
+                        the currency, its basis, or whether revenue is net or gross. Amounts are withheld.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: money
+                        currencyFrom: qualifiers.currency
+                        per: adjusted_room_night
+                      aggregation:
+                        kind: ratio
+                        numerator: hotel.adjusted.room_revenue
+                        denominator: hotel.adjusted.capacity
+                      href: /concepts/hotel.adjusted.revpar
+                    hotel.adjusted.room_revenue:
+                      revision: 1
+                      label: Room revenue, adjusted-capacity source
+                      definition: Room revenue from the source that reports adjusted capacity. The source does not state
+                        the currency, its basis, or whether revenue is net or gross. Amounts are withheld.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: money
+                        currencyFrom: qualifiers.currency
+                      aggregation:
+                        kind: sum
+                      href: /concepts/hotel.adjusted.room_revenue
+                    hotel.adjusted.capacity:
+                      revision: 1
+                      label: Adjusted capacity
+                      definition: Adjusted room capacity, summed over nights. The source does not state how capacity is
+                        adjusted.
+                      broader: hotel.rooms_performance
+                      unit:
+                        kind: count
+                        code: room_night
+                      aggregation:
+                        kind: sum
+                      href: /concepts/hotel.adjusted.capacity
+                qualifiers: {currency: null, currencyBasis: not_stated}
+                provenance: {source: synthetic-rms, snapshotId: snap-0003, asOf: "2030-03-08T00:00:00Z"}
+                adjustedRevpar: {state: unavailable, value: null, reason: amount_withheld}
+                adjustedRoomRevenue: {state: unavailable, value: null, reason: amount_withheld}
+                adjustedCapacity: {state: present, value: 100}
+components:
+  schemas:
+    MetricValue:
+      type: object
+      description: One measure value and its state
+      required: [state, value]
+      properties:
+        state: {type: string, enum: [present, not_captured, not_applicable, unavailable]}
+        value: {type: [number, "null"]}
+        reason: {type: string}
+      oneOf:
+        - properties: {state: {const: present}, value: {type: number}}
+        - properties: {state: {enum: [not_captured, not_applicable, unavailable]}, value: {type: "null"}}
+    Concept:
+      type: object
+      required: [revision, label, definition]
+      properties:
+        revision: {type: integer, minimum: 1}
+        label: {type: string}
+        definition: {type: string}
+        broader: {type: string}
+        unit: {type: object}
+        aggregation: {type: object}
+        qualifiers: {type: object}
+        source: {type: string}
+        replacedBy: {type: string}
+        href: {type: string, format: uri-reference}
+    Envelope:
+      type: object
+      required: [semantics, qualifiers, provenance]
+      properties:
+        semantics:
+          type: object
+          required: [catalogVersion, concepts]
+          properties:
+            catalogVersion: {type: string}
+            concepts: {type: object, additionalProperties: {$ref: "#/components/schemas/Concept"}}
+        qualifiers:
+          type: object
+          required: [currency, currencyBasis]
+          properties:
+            currency: {type: [string, "null"], pattern: "^[A-Z]{3}$", description: ISO 4217 code; null when not proven}
+            currencyBasis: {type: string, enum: [group_default, property_local, not_stated]}
+            revenueBasis: {type: string, enum: [net, gross]}
+        provenance:
+          type: object
+          required: [source, snapshotId, asOf]
+          properties:
+            source: {type: string}
+            snapshotId: {type: string}
+            asOf: {type: string, format: date-time}
+    BookingsValues:
+      type: object
+      required: [bookingsRevpar, accommodationRevenue, physicalCapacity]
+      properties:
+        bookingsRevpar: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.bookings.revpar}
+        accommodationRevenue: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.bookings.accommodation_revenue}
+        physicalCapacity: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.bookings.capacity_all_nights}
+    BookingsDaily:
+      allOf:
+        - {$ref: "#/components/schemas/Envelope"}
+        - type: object
+          required: [rows]
+          properties:
+            rows:
+              type: array
+              items:
+                allOf:
+                  - {$ref: "#/components/schemas/BookingsValues"}
+                  - type: object
+                    required: [stayDate]
+                    properties:
+                      stayDate: {type: string, format: date}
+    BookingsSummary:
+      allOf:
+        - {$ref: "#/components/schemas/Envelope"}
+        - {$ref: "#/components/schemas/BookingsValues"}
+    MarketSummary:
+      allOf:
+        - {$ref: "#/components/schemas/Envelope"}
+        - type: object
+          required: [marketRevpar, propertyRevenue, propertyCapacity]
+          properties:
+            marketRevpar: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.market.revpar}
+            propertyRevenue: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.market.property_revenue}
+            propertyCapacity: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.market.property_capacity}
+    AdjustedSummary:
+      allOf:
+        - {$ref: "#/components/schemas/Envelope"}
+        - type: object
+          required: [adjustedRevpar, adjustedRoomRevenue, adjustedCapacity]
+          properties:
+            adjustedRevpar: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.adjusted.revpar}
+            adjustedRoomRevenue: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.adjusted.room_revenue}
+            adjustedCapacity: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.adjusted.capacity}
