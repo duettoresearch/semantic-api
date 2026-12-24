@@ -6,6 +6,8 @@
 #   - Capacity over all nights and over nights with bookings only are different ids.
 #   - The ratio over nights with bookings is labelled RevPAR, and its label names the
 #     difference. "Booked nights" is avoided: it could mean sold room nights, as in ADR.
+#   - Bookings capacity adds up across properties and nights only (`sumOver`).
+#     The ruling does not cover market and adjusted capacity.
 # Not stated in the source, so not guessed here:
 #   - market and adjusted: whether revenue is net or gross.
 #   - adjusted: the currency, its basis, and how capacity is adjusted.
@@ -37,9 +39,11 @@ concepts:
     definition: >-
       Physical rooms, summed once per property and night over every night in the
       period, with or without bookings.
+      It adds up across properties and nights only, never across booking attributes
+      such as segment, channel or room type.
     broader: hotel.rooms_performance
     unit: {kind: count, code: room_night}
-    aggregation: {kind: sum}
+    aggregation: {kind: sum, sumOver: [property, night]}
     qualifiers: {}
     source: semantic/model.yaml definitions, capacity all_nights
   hotel.bookings.capacity_nights_with_bookings:
@@ -49,9 +53,11 @@ concepts:
       Physical rooms, summed once per property and night over only the nights that
       have a booking row in the queried group. Nights with no booking row in the
       group are left out.
+      It adds up across properties and nights only, never across booking attributes
+      such as segment, channel or room type.
     broader: hotel.rooms_performance
     unit: {kind: count, code: room_night}
-    aggregation: {kind: sum}
+    aggregation: {kind: sum, sumOver: [property, night]}
     qualifiers: {}
     source: semantic/model.yaml definitions, capacity booked_nights
   hotel.bookings.revpar:
@@ -60,6 +66,9 @@ concepts:
     definition: >-
       Accommodation revenue on the books at the as-of date, divided by physical
       room capacity over every night in the period.
+      Do not sum or average values across booking-attribute groups such as segment,
+      channel or room type. For a total across those groups, query again without the
+      grouping.
     broader: hotel.rooms_performance
     unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night}
     aggregation:
@@ -77,6 +86,9 @@ concepts:
       group. Nights with no booking row in the group are left out of the capacity,
       so the value can be higher than RevPAR over all nights and can change with
       the grouping.
+      Do not sum or average values across booking-attribute groups such as segment,
+      channel or room type. For a total across those groups, query again without the
+      grouping.
     broader: hotel.rooms_performance
     unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night_with_bookings}
     aggregation:

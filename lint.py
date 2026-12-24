@@ -70,7 +70,9 @@ CATALOG_SCHEMA: Node = {
                 ]},
                 "aggregation": {"oneOf": [
                     {"type": "object", "required": ["kind"], "additionalProperties": False,
-                     "properties": {"kind": {"const": "sum"}}},
+                     "properties": {"kind": {"const": "sum"},
+                                    "sumOver": {"type": "array", "items": {"enum": ["property", "night"]},
+                                                "minItems": 1, "uniqueItems": True}}},
                     {"type": "object", "required": ["kind", "numerator", "denominator"],
                      "additionalProperties": False,
                      "properties": {"kind": {"const": "ratio"}, "numerator": TEXT, "denominator": TEXT}},

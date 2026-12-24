@@ -391,6 +391,36 @@ def test_b8_measures_beside_an_extension_are_still_checked(tmp_path: Path) -> No
     assert_only(lint_planted(tmp_path, plant), "T2 ratio does not recompute", "marketRevpar is 1")
 
 
+# --- sumOver: the dimensions a sum adds up across (ar-Tkz@1223) ---
+
+BOOKINGS_CAPACITY = ["hotel.bookings.capacity_all_nights", "hotel.bookings.capacity_nights_with_bookings"]
+
+
+def test_bookings_capacity_and_revpar_state_how_they_add_up(tmp_path: Path) -> None:
+    concepts = load(CATALOG)["concepts"]
+    for cid in BOOKINGS_CAPACITY:
+        assert concepts[cid]["aggregation"] == {"kind": "sum", "sumOver": ["property", "night"]}
+        assert "adds up across properties and nights only" in concepts[cid]["definition"]
+    for cid in ("hotel.bookings.revpar", NOT_IN_CONTRACT):
+        assert "Do not sum or average values across booking-attribute groups" in concepts[cid]["definition"]
+        assert "query again without the grouping" in concepts[cid]["definition"]
+    assert lint_planted(tmp_path, lambda _c, _k: None)[0] == 0
+
+
+@pytest.mark.parametrize("sum_over", [[], "night", ["segment"], ["night", "night"], None])
+def test_malformed_sum_over_is_rejected(tmp_path: Path, sum_over: object) -> None:
+    def plant(_: Node, k: Node) -> None:
+        k["concepts"][BOOKINGS_CAPACITY[1]]["aggregation"]["sumOver"] = sum_over
+    assert_only(lint_planted(tmp_path, plant), "CATALOG:", BOOKINGS_CAPACITY[1], "aggregation", "sumOver")
+
+
+@pytest.mark.parametrize("aggregation", [{"kind": "sum"}, {"kind": "sum", "sumOver": ["night"]}])
+def test_t8_sum_over_changes_under_the_same_id(tmp_path: Path, aggregation: Node) -> None:
+    def plant(_: Node, k: Node) -> None:
+        k["concepts"][BOOKINGS_CAPACITY[1]].update(aggregation=aggregation, revision=2)
+    assert_only(lint_planted(tmp_path, plant), "T8 meaning changed", BOOKINGS_CAPACITY[1], "changed aggregation")
+
+
 # --- catalog rulings (ar-Tkz@1223) ---
 
 def test_revpar_over_nights_with_bookings_is_separate_and_says_how_it_differs() -> None:

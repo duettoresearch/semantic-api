@@ -29,7 +29,7 @@ Every concept has an `id`, a `revision`, a `label` and a `definition`. Every mea
 |---|---|
 | `broader` | The id of the group above it |
 | `unit` | Money, with the place of its currency, or a count, with its code. `per` names the divisor |
-| `aggregation` | `sum`, or `ratio` with the ids of its `numerator` and `denominator` |
+| `aggregation` | `sum`, or `ratio` with the ids of its `numerator` and `denominator`. `sumOver` lists the only dimensions a sum adds up across. Without it, the catalog states no limit |
 | `qualifiers` | The qualifiers it needs, with the allowed values and the default. `{}` means none |
 | `source` | Where the definition comes from |
 
@@ -75,7 +75,7 @@ qualifiers: {currency: USD, currencyBasis: group_default, revenueBasis: net}
 2. Each entry must equal the catalog entry. It leaves out `qualifiers` and `source`, and adds `href`.
 3. `qualifiers` must hold a value for each qualifier that a concept in the response declares, and no others.
 4. The qualifiers apply to every value in the response. Measures that need different values go in different responses.
-5. A ratio must travel with its numerator and denominator in the same object, so that the caller can check it and aggregate it.
+5. A ratio must travel with its numerator and denominator in the same object, so that the caller can check it and aggregate it under rule 6 of section 7.
 
 ### Currency
 
@@ -125,7 +125,7 @@ A plain number that becomes an object is a change of row shape. An existing API 
 3. A wording fix raises `revision` and keeps the id. So does any other change that rule 2 does not cover.
 4. Fields may be added within a major API version. To remove a field, or to change its type or concept, make a new major version.
 5. Clients must ignore unknown fields, and must treat an unknown `state` as not usable.
-6. A ratio is aggregated from the sums of its parts. It is never averaged.
+6. A ratio is aggregated from the sums of its parts, and is never averaged. Each part may be summed only over the dimensions it adds up across. For a total over any other dimension, query again without that grouping. Example: bookings capacity adds up across properties and nights, not across segments.
 
 ## 8. Settled and open
 

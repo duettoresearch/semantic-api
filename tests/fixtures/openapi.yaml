@@ -35,7 +35,9 @@ paths:
                       revision: 1
                       label: Bookings RevPAR
                       definition: Accommodation revenue on the books at the as-of date, divided by physical room capacity
-                        over every night in the period.
+                        over every night in the period. Do not sum or average values across booking-attribute groups
+                        such as segment, channel or room type. For a total across those groups, query again without
+                        the grouping.
                       broader: hotel.rooms_performance
                       unit:
                         kind: money
@@ -62,13 +64,17 @@ paths:
                       revision: 1
                       label: Physical capacity, all nights
                       definition: Physical rooms, summed once per property and night over every night in the period, with
-                        or without bookings.
+                        or without bookings. It adds up across properties and nights only, never across booking attributes
+                        such as segment, channel or room type.
                       broader: hotel.rooms_performance
                       unit:
                         kind: count
                         code: room_night
                       aggregation:
                         kind: sum
+                        sumOver:
+                        - property
+                        - night
                       href: /concepts/hotel.bookings.capacity_all_nights
                 qualifiers: &group_net {currency: USD, currencyBasis: group_default, revenueBasis: net}
                 provenance: &pms {source: synthetic-pms, snapshotId: snap-0042, asOf: "2030-03-08T00:00:00Z"}
