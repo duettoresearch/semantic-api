@@ -138,7 +138,8 @@ paths:
                       revision: 1
                       label: Market RevPAR
                       definition: The property's own revenue divided by its own capacity, both as reported to STR, for past
-                        stay dates. The source does not state whether revenue is net or gross.
+                        stay dates. The source does not state whether revenue is net or gross. Do not sum or average values
+                        across macro-segment groups. For a total across those groups, query again without the grouping.
                       broader: hotel.rooms_performance
                       unit:
                         kind: money
@@ -165,12 +166,16 @@ paths:
                       revision: 1
                       label: Market property capacity
                       definition: The property's own rooms available as reported to STR, once per past stay night.
+                        It adds up across properties and nights only, never across macro segments.
                       broader: hotel.rooms_performance
                       unit:
                         kind: count
                         code: room_night
                       aggregation:
                         kind: sum
+                        sumOver:
+                        - property
+                        - night
                       href: /concepts/hotel.market.property_capacity
                 qualifiers: {currency: EUR, currencyBasis: property_local}
                 provenance: {source: synthetic-str, snapshotId: snap-0007, asOf: "2030-03-08T00:00:00Z"}
@@ -194,8 +199,10 @@ paths:
                     hotel.adjusted.revpar:
                       revision: 1
                       label: Adjusted-capacity RevPAR
-                      definition: Room revenue divided by adjusted capacity. The source does not state how capacity is adjusted,
-                        the currency, its basis, or whether revenue is net or gross. Amounts are withheld.
+                      definition: >-
+                        Room revenue divided by adjusted capacity. The source does not state how capacity is adjusted,
+                        the currency, its basis, or whether revenue is net or gross. Amounts are withheld. How its capacity
+                        adds up is not defined: do not re-aggregate values. Query again at the grain you need.
                       broader: hotel.rooms_performance
                       unit:
                         kind: money
@@ -221,14 +228,15 @@ paths:
                     hotel.adjusted.capacity:
                       revision: 1
                       label: Adjusted capacity
-                      definition: Adjusted room capacity, summed over nights. The source does not state how capacity is
-                        adjusted.
+                      definition: >-
+                        Adjusted room capacity, summed over nights. The source does not state how capacity is
+                        adjusted. How it adds up is not defined: do not re-aggregate it. Query again at the grain you need.
                       broader: hotel.rooms_performance
                       unit:
                         kind: count
                         code: room_night
                       aggregation:
-                        kind: sum
+                        kind: not_defined
                       href: /concepts/hotel.adjusted.capacity
                 qualifiers: {currency: null, currencyBasis: not_stated}
                 provenance: {source: synthetic-rms, snapshotId: snap-0003, asOf: "2030-03-08T00:00:00Z"}

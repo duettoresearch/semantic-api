@@ -414,11 +414,51 @@ def test_malformed_sum_over_is_rejected(tmp_path: Path, sum_over: object) -> Non
     assert_only(lint_planted(tmp_path, plant), "CATALOG:", BOOKINGS_CAPACITY[1], "aggregation", "sumOver")
 
 
-@pytest.mark.parametrize("aggregation", [{"kind": "sum"}, {"kind": "sum", "sumOver": ["night"]}])
+@pytest.mark.parametrize("aggregation", [{"kind": "not_defined"}, {"kind": "sum", "sumOver": ["night"]}])
 def test_t8_sum_over_changes_under_the_same_id(tmp_path: Path, aggregation: Node) -> None:
     def plant(_: Node, k: Node) -> None:
         k["concepts"][BOOKINGS_CAPACITY[1]].update(aggregation=aggregation, revision=2)
     assert_only(lint_planted(tmp_path, plant), "T8 meaning changed", BOOKINGS_CAPACITY[1], "changed aggregation")
+
+
+ADJUSTED_CAPACITY = "hotel.adjusted.capacity"
+
+
+def test_market_and_adjusted_capacity_state_how_they_add_up() -> None:
+    concepts = load(CATALOG)["concepts"]
+    market, adjusted = concepts["hotel.market.property_capacity"], concepts[ADJUSTED_CAPACITY]
+    assert market["aggregation"] == {"kind": "sum", "sumOver": ["property", "night"]}
+    assert "never across macro segments" in market["definition"]
+    assert "across macro-segment groups" in concepts["hotel.market.revpar"]["definition"]
+    assert adjusted["aggregation"] == {"kind": "not_defined"}
+    for cid in (ADJUSTED_CAPACITY, "hotel.adjusted.revpar"):
+        assert "do not re-aggregate" in concepts[cid]["definition"]
+
+
+def test_not_defined_aggregation_cannot_also_have_sum_over(tmp_path: Path) -> None:
+    def plant(_: Node, k: Node) -> None:
+        k["concepts"][ADJUSTED_CAPACITY]["aggregation"]["sumOver"] = ["night"]
+    assert_only(lint_planted(tmp_path, plant), "CATALOG:", ADJUSTED_CAPACITY, "not_defined")
+
+
+def test_denominator_must_state_what_it_adds_up_across(tmp_path: Path) -> None:
+    """The released comparison still runs, so losing the limit is also a T8."""
+    def plant(_: Node, k: Node) -> None:
+        k["concepts"][BOOKINGS_CAPACITY[1]].update(aggregation={"kind": "sum"}, revision=2)
+    status, out = lint_planted(tmp_path, plant)
+    assert (status, len(out)) == (1, 3), out
+    assert out[0].startswith(f"CATALOG: {NOT_IN_CONTRACT}: denominator {BOOKINGS_CAPACITY[1]} does not state"), out
+    assert out[1].startswith("T8 meaning changed") and "changed aggregation" in out[1], out
+
+
+def test_t8_not_defined_becomes_a_defined_sum_under_the_same_id(tmp_path: Path) -> None:
+    defined = {"kind": "sum", "sumOver": ["property", "night"]}
+
+    def plant(c: Node, k: Node) -> None:
+        sent = example(c, "/adjusted/summary")["semantics"]["concepts"]  # keep the contract in step, so only T8 fires
+        for concept in (k["concepts"][ADJUSTED_CAPACITY], sent[ADJUSTED_CAPACITY]):
+            concept.update(aggregation=defined, revision=2)
+    assert_only(lint_planted(tmp_path, plant), "T8 meaning changed", ADJUSTED_CAPACITY, "changed aggregation")
 
 
 # --- catalog rulings (ar-Tkz@1223) ---

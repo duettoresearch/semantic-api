@@ -6,10 +6,11 @@
 #   - Capacity over all nights and over nights with bookings only are different ids.
 #   - The ratio over nights with bookings is labelled RevPAR, and its label names the
 #     difference. "Booked nights" is avoided: it could mean sold room nights, as in ADR.
-#   - Bookings capacity adds up across properties and nights only (`sumOver`).
-#     The ruling does not cover market and adjusted capacity.
+#   - Bookings and market capacity add up across properties and nights only
+#     (`sumOver`). How adjusted capacity adds up is not defined.
 # Not stated in the source, so not guessed here:
 #   - market and adjusted: whether revenue is net or gross.
+#   - all revenue: the dimensions it adds up across, so do not re-aggregate it.
 #   - adjusted: the currency, its basis, and how capacity is adjusted.
 version: 0.1.0
 concepts:
@@ -115,10 +116,13 @@ concepts:
   hotel.market.property_capacity:
     revision: 1
     label: Market property capacity
-    definition: The property's own rooms available as reported to STR, once per past stay night.
+    definition: >-
+      The property's own rooms available as reported to STR, once per past stay
+      night. It adds up across properties and nights only, never across macro
+      segments.
     broader: hotel.rooms_performance
     unit: {kind: count, code: room_night}
-    aggregation: {kind: sum}
+    aggregation: {kind: sum, sumOver: [property, night]}
     qualifiers: {}
     source: semantic/views/market.view.yaml property_capacity
   hotel.market.revpar:
@@ -127,7 +131,8 @@ concepts:
     definition: >-
       The property's own revenue divided by its own capacity, both as reported to
       STR, for past stay dates. The source does not state whether revenue is net
-      or gross.
+      or gross. Do not sum or average values across macro-segment groups. For a
+      total across those groups, query again without the grouping.
     broader: hotel.rooms_performance
     unit: {kind: money, currencyFrom: qualifiers.currency, per: str_reported_room_night}
     aggregation:
@@ -157,10 +162,11 @@ concepts:
     label: Adjusted capacity
     definition: >-
       Adjusted room capacity, summed over nights. The source does not state how
-      capacity is adjusted.
+      capacity is adjusted. How it adds up is not defined: do not re-aggregate it.
+      Query again at the grain you need.
     broader: hotel.rooms_performance
     unit: {kind: count, code: room_night}
-    aggregation: {kind: sum}
+    aggregation: {kind: not_defined}
     qualifiers: {}
     source: semantic/views/duetto.view.yaml capacity
   hotel.adjusted.revpar:
@@ -169,7 +175,8 @@ concepts:
     definition: >-
       Room revenue divided by adjusted capacity. The source does not state how
       capacity is adjusted, the currency, its basis, or whether revenue is net or
-      gross. Amounts are withheld.
+      gross. Amounts are withheld. How its capacity adds up is not defined: do not
+      re-aggregate values. Query again at the grain you need.
     broader: hotel.rooms_performance
     unit: {kind: money, currencyFrom: qualifiers.currency, per: adjusted_room_night}
     aggregation:

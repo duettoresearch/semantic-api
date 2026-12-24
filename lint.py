@@ -73,6 +73,8 @@ CATALOG_SCHEMA: Node = {
                      "properties": {"kind": {"const": "sum"},
                                     "sumOver": {"type": "array", "items": {"enum": ["property", "night"]},
                                                 "minItems": 1, "uniqueItems": True}}},
+                    {"type": "object", "required": ["kind"], "additionalProperties": False,
+                     "properties": {"kind": {"const": "not_defined"}}},
                     {"type": "object", "required": ["kind", "numerator", "denominator"],
                      "additionalProperties": False,
                      "properties": {"kind": {"const": "ratio"}, "numerator": TEXT, "denominator": TEXT}},
@@ -126,11 +128,14 @@ def load(path: Path) -> Node:
     return data
 
 
+def check_shape(catalog: Node) -> list[str]:
+    """Shape of the catalog. The other catalog checks need it to be valid."""
+    return [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(CATALOG_SCHEMA).iter_errors(catalog)]
+
+
 def check_catalog(catalog: Node) -> list[str]:
-    """Shape of the catalog, links between concepts, and distinct labels."""
-    errs = [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(CATALOG_SCHEMA).iter_errors(catalog)]
-    if errs:
-        return errs
+    """Links between concepts, distinct labels, and stated limits, in a catalog of valid shape."""
+    errs = []
     concepts = catalog["concepts"]
     labels: dict[str, str] = {}
     for cid, c in concepts.items():
@@ -141,6 +146,9 @@ def check_catalog(catalog: Node) -> list[str]:
                 errs.append(f"CATALOG: {cid}: {link} names {target}, which is not another concept")
             elif link in ("numerator", "denominator") and target and "unit" not in concepts[target]:
                 errs.append(f"CATALOG: {cid}: {link} {target} is a group, not a measure")
+            elif link == "denominator" and target and concepts[target]["aggregation"] == {"kind": "sum"}:
+                errs.append(f"CATALOG: {cid}: denominator {target} does not state what it adds up across; "
+                            f"give it sumOver or the kind not_defined")
         if c.get("unit", {}).get("kind") == "money" and not {"currency", "currencyBasis"} <= c["qualifiers"].keys():
             errs.append(f"CATALOG: {cid}: money needs the qualifiers currency and currencyBasis")
         for name, q in c.get("qualifiers", {}).items():
@@ -487,16 +495,16 @@ def ratio_states(top: Node, bottom: Node) -> set[str]:
 
 def lint(contract: Node, catalog: Node, released: Node | None) -> list[str]:
     """Return every fault found; an empty list means clean."""
-    errs = check_catalog(catalog)
-    if released is not None:
-        errs += [f"released {e}" for e in check_catalog(released)]
-    if errs:
+    old = [released] if released is not None else []
+    if errs := check_shape(catalog) + [f"released {e}" for o in old for e in check_shape(o)]:
         return errs
+    compat = [e for o in old for e in check_compat(catalog, o)]
+    if errs := check_catalog(catalog) + [f"released {e}" for o in old for e in check_catalog(o)]:
+        return errs + compat
     refuse_external_refs(contract)
     if fault := openapi_fault(contract):
         return [fault]
-    errs = ContractLinter(contract, catalog).run()
-    return errs + (check_compat(catalog, released) if released is not None else [])
+    return ContractLinter(contract, catalog).run() + compat
 
 
 def main() -> int:

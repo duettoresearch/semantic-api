@@ -29,7 +29,7 @@ Every concept has an `id`, a `revision`, a `label` and a `definition`. Every mea
 |---|---|
 | `broader` | The id of the group above it |
 | `unit` | Money, with the place of its currency, or a count, with its code. `per` names the divisor |
-| `aggregation` | `sum`, or `ratio` with the ids of its `numerator` and `denominator`. `sumOver` lists the only dimensions a sum adds up across. Without it, the catalog states no limit |
+| `aggregation` | `sum`, `ratio` with the ids of its `numerator` and `denominator`, or `not_defined`. `sumOver` lists the only dimensions a sum adds up across |
 | `qualifiers` | The qualifiers it needs, with the allowed values and the default. `{}` means none |
 | `source` | Where the definition comes from |
 
@@ -126,6 +126,7 @@ A plain number that becomes an object is a change of row shape. An existing API 
 4. Fields may be added within a major API version. To remove a field, or to change its type or concept, make a new major version.
 5. Clients must ignore unknown fields, and must treat an unknown `state` as not usable.
 6. A ratio is aggregated from the sums of its parts, and is never averaged. Each part may be summed only over the dimensions it adds up across. For a total over any other dimension, query again without that grouping. Example: bookings capacity adds up across properties and nights, not across segments.
+7. A `sum` without `sumOver` is unstated, and `not_defined` is undefined. Both mean: do not re-aggregate. Query again at the grain you need. The denominator of a ratio must have `sumOver` or be `not_defined`.
 
 ## 8. Settled and open
 
@@ -138,4 +139,5 @@ Open:
 
 - The market and adjusted sources do not state net or gross. When the owner states it, reword the definitions and raise the revisions.
 - The adjusted source does not state its currency basis. A proven basis changes a qualifier, so after release it needs a new id.
+- The revenue concepts have no `sumOver`. Until it is ruled, a client cannot aggregate any RevPAR from its parts.
 - One response cannot hold two currencies or two bases. A list of properties with different local currencies needs a rule before it can conform.
