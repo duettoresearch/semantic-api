@@ -1,7 +1,7 @@
 # semantic-api: kickoff
 
 Task: ar-Tkz@1223. Owner session: the new semantic-api session. Pilot partner: tm-agentic-bi.
-Project: /Users/masa/trusty-mpm-projects/duettoresearch/semantic-api (local git repository, no remote).
+Project: semantic-api (local git repository).
 
 ## Goal
 APIs whose definitions and data explain themselves and stay consistent across every request, so that as much as possible of what MCP gives an agent comes from the API contract.
@@ -11,7 +11,7 @@ APIs whose definitions and data explain themselves and stay consistent across ev
 - 23:26Z: "Go ahead and use Agentic BI as the pilot. Set up the semantic-api project and get started on the implementation."
 
 ## Read first
-/Users/masa/trusty-mpm-projects/architect/local/briefs/2026-12-23-semantic-api-assessment.md: sections 4 to 8 and Appendices A and B.
+docs/assessment.md: sections 4 to 8 and Appendices A and B.
 
 ## First slice: RevPAR
 1. In this project: profile text under 4 pages, a concept catalog for RevPAR and its parts, and the linter from Appendix B with the planted faults T1 to T9 as tests.
