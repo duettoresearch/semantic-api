@@ -53,7 +53,7 @@ paths:
                       label: Bookings accommodation revenue
                       definition: 'Room revenue of reservations on the books at the as-of date, for the stay dates.
                         Ancillary revenue and cancellation fees are not included. What it adds up across depends on
-                        the dataset: see sumOverByDataset. Do not re-aggregate it on a dataset that is not listed.
+                        the dataset, as its aggregation states. Do not re-aggregate it on a dataset that is not listed.
                         Add amounts of different properties only when the currency basis is group_default. Under property_local
                         they must not be added, and the API does not refuse such a query today. On the dataset duetto,
                         never combine room type with segment or macro segment.'
