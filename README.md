@@ -20,6 +20,8 @@ uv sync --locked
 
 ## Lint
 
+**Do not use `lint.py` as a release gate.** It still passes some broken contracts: see [known gaps](#known-gaps).
+
 No catalog is released yet, so today the command is:
 
 ```sh
@@ -37,7 +39,7 @@ To lint another API, give its OpenAPI file (YAML or JSON) as the first argument.
 
 | Exit status | Meaning |
 |---|---|
-| 0 | Clean |
+| 0 | No fault found. The [known gaps](#known-gaps) are not checked |
 | 1 | At least one rule is broken. Each line names the fault |
 | 2 | An input or the command line cannot be used |
 
@@ -51,7 +53,7 @@ Each fault T1 to T9 has its own test. The test lints clean input, plants the fau
 
 ## What the linter refuses
 
-The linter accepts a small subset of OpenAPI and refuses the rest, so that no measure passes unchecked. It refuses:
+The linter is meant for a small subset of OpenAPI. It refuses the constructs below. It does not refuse every construct that it cannot check: see [known gaps](#known-gaps).
 
 - An OpenAPI version other than 3.1.x.
 - A `$ref` to a URL or another file. The linter never fetches or reads one. Bundle the contract into one file first.
@@ -64,7 +66,7 @@ The linter accepts a small subset of OpenAPI and refuses the rest, so that no me
 
 ## What the linter proves
 
-`lint.py` checks the contract, its examples and the catalog. It checks every response, and the requests that webhooks and callbacks send.
+`lint.py` checks the contract, its examples and the catalog. It checks response bodies, and the request bodies that webhooks and callbacks send, except for the known gaps.
 
 | Fault | Checked rule |
 |---|---|
@@ -78,7 +80,20 @@ The linter accepts a small subset of OpenAPI and refuses the rest, so that no me
 | T8 | Unit, aggregation or qualifiers change under the same id |
 | T9 | Another attribute changes without a new revision |
 
-It does not see these faults:
+### Known gaps
+
+These broken inputs pass with exit status 0 today:
+
+- **B1:** a wrong measure in a response that is reached through a `discriminator` subtype.
+- **B2:** a wrong measure in a response header.
+- **B3:** a wrong measure in the `content` of a parameter.
+- **B4:** a misspelled dataset name in `sumOverByDataset`, when linted with `--unreleased`.
+
+Reviews found these four; there may be others. The cause is that the linter refuses known bad constructs one by one. A planned rewrite accepts a short list of constructs and locations and refuses everything else, with one test per location.
+
+### Out of scope
+
+The linter does not see these faults either:
 
 - A field removed or retyped in the contract (T10).
 - A live response that differs from the contract (T11).
