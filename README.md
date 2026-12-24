@@ -33,7 +33,7 @@ git show <release-tag>:catalog/revpar.yaml > released.yaml
 uv run --locked python lint.py tests/fixtures/openapi.yaml catalog/revpar.yaml --released released.yaml
 ```
 
-To lint another API, give its OpenAPI file (YAML or JSON) as the first argument. Bundle it into one file first: the linter never fetches a URL or reads a file named by a `$ref`, and fails on such a reference. One of `--released` and `--unreleased` is required, so the comparison cannot be left out by accident.
+To lint another API, give its OpenAPI file (YAML or JSON) as the first argument. See [what it refuses](#what-the-linter-refuses) first. One of `--released` and `--unreleased` is required, so the comparison cannot be left out by accident.
 
 | Exit status | Meaning |
 |---|---|
@@ -48,6 +48,19 @@ uv run --locked pytest
 ```
 
 Each fault T1 to T9 has its own test. The test lints clean input, plants the fault, and requires that the planted fault is the only one reported.
+
+## What the linter refuses
+
+The linter accepts a small subset of OpenAPI and refuses the rest, so that no measure passes unchecked. It refuses:
+
+- An OpenAPI version other than 3.1.x.
+- A `$ref` to a URL or another file. The linter never fetches or reads one. Bundle the contract into one file first.
+- `$dynamicRef` and `$recursiveRef`.
+- An alias of `MetricValue`. A measure must be a named property with a direct `$ref` to `#/components/schemas/MetricValue`.
+- A measure that is not reached through `properties`, `items` or `allOf`, for example under `oneOf` or `additionalProperties`.
+- A concept with a unit on a field that is not a `MetricValue`.
+- A body with measures and no inline example, or whose examples leave out a measure.
+- A file with duplicate keys, or with keys that are not text.
 
 ## What the linter proves
 

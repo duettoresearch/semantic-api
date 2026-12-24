@@ -391,6 +391,42 @@ def test_b8_measures_beside_an_extension_are_still_checked(tmp_path: Path) -> No
     assert_only(lint_planted(tmp_path, plant), "T2 ratio does not recompute", "marketRevpar is 1")
 
 
+# --- review round 2, findings F1 to F3: refused constructs (ar-Tkz@1223) ---
+
+@pytest.mark.parametrize("version", ["3.2.0", "3.0.3", "3.10.0", 3.1, None])
+def test_f1_only_openapi_3_1_is_accepted(tmp_path: Path, version: object) -> None:
+    def plant(c: Node, _: Node) -> None:
+        c["openapi"] = version
+        if version == "3.2.0":  # a method that 3.1 does not have, with a wrong ratio
+            item = c["paths"]["/market/summary"]
+            item["query"] = item.pop("get")
+            item["query"]["responses"]["200"]["content"]["application/json"]["example"]["marketRevpar"]["value"] = 1
+    status, out = lint_planted(tmp_path, plant)
+    assert (status, len(out)) == (2, 1), out
+    assert out[0] == f"INPUT: OpenAPI version {version!r} is refused; the linter accepts 3.1.x only"
+
+
+@pytest.mark.parametrize("target", ["#/components/schemas/Alias",
+                                    "#/components/schemas/BookingsValues/properties/bookingsRevpar"])
+def test_f2_alias_of_a_measure_is_refused(tmp_path: Path, target: str) -> None:
+    def plant(c: Node, _: Node) -> None:
+        if target.endswith("Alias"):
+            c["components"]["schemas"]["Alias"] = METRIC_REF | {"x-concept": "hotel.bookings.revpar"}
+        schema(c, "BookingsValues")["properties"]["alt"] = {"$ref": target}
+        example(c, "/bookings/summary")["alt"] = {"state": "present", "value": 999999}
+    assert_fault(lint_planted(tmp_path, plant), "CONTRACT: getBookingsSummary 200", target, "alias of MetricValue")
+
+
+@pytest.mark.parametrize("keyword", ["$dynamicRef", "$recursiveRef"])
+def test_f3_dynamic_references_are_refused(tmp_path: Path, keyword: str) -> None:
+    def plant(c: Node, _: Node) -> None:
+        schema(c, "BookingsValues")["properties"]["alt"] = {keyword: METRIC_REF["$ref"]}
+        example(c, "/bookings/summary")["alt"] = {"state": "present", "value": 999999}
+    status, out = lint_planted(tmp_path, plant)
+    assert (status, len(out)) == (2, 1), out
+    assert f"BookingsValues/properties/alt: {keyword} is refused" in out[0], out
+
+
 # --- sumOver: the dimensions a sum adds up across (ar-Tkz@1223) ---
 
 BOOKINGS_CAPACITY = ["hotel.bookings.capacity_all_nights", "hotel.bookings.capacity_nights_with_bookings"]

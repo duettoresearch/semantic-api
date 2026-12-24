@@ -334,6 +334,9 @@ class ContractLinter:
                                  "properties, items or allOf")
             return {str(schema.get("x-concept"))}
         if ref is not None and ref not in seen:
+            if self.target(ref).get("$ref") == METRIC:
+                self.errs.append(f"CONTRACT: {where}: {ref} is an alias of MetricValue; a measure must reference "
+                                 "MetricValue directly")
             found |= self.reachable(self.target(ref), where, named=named, followed=followed, seen=seen | {ref})
         for key, sub in schema.items():
             if key == "properties":
@@ -480,18 +483,20 @@ def without_extensions(node: Node) -> Node:
     return {k: v for k, v in node.items() if not k.startswith("x-")}
 
 
-def refuse_external_refs(node: Any, where: str = "#") -> None:
-    """Raise InputError on a reference to a URL or a file. It must run before any library sees the contract."""
+def refuse_refs(node: Any, where: str = "#") -> None:
+    """Raise InputError on an external or dynamic reference. It must run before any library sees the contract."""
     if isinstance(node, dict):
         for key in REF_KEYS:
             ref = node.get(key)
             if isinstance(ref, str) and not ref.startswith("#"):
                 raise InputError(f"{where}: external {key} {ref!r} is not followed; bundle the contract into one file")
+            if isinstance(ref, str) and key != "$ref":
+                raise InputError(f"{where}: {key} is refused; use $ref")
         for key, sub in node.items():
-            refuse_external_refs(sub, f"{where}/{key}")
+            refuse_refs(sub, f"{where}/{key}")
     elif isinstance(node, list):
         for i, sub in enumerate(node):
-            refuse_external_refs(sub, f"{where}/{i}")
+            refuse_refs(sub, f"{where}/{i}")
 
 
 def openapi_fault(contract: Node) -> str | None:
@@ -542,7 +547,10 @@ def lint(contract: Node, catalog: Node, released: Node | None) -> list[str]:
     compat = [e for o in old for e in check_compat(catalog, o)]
     if errs := check_catalog(catalog) + [f"released {e}" for o in old for e in check_catalog(o)]:
         return errs + compat
-    refuse_external_refs(contract)
+    version = contract.get("openapi")
+    if not isinstance(version, str) or not re.fullmatch(r"3\.1\.[0-9]+", version):
+        raise InputError(f"OpenAPI version {version!r} is refused; the linter accepts 3.1.x only")
+    refuse_refs(contract)
     if fault := openapi_fault(contract):
         return [fault]
     return ContractLinter(contract, catalog).run() + compat
