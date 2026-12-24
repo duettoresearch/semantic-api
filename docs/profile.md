@@ -29,7 +29,7 @@ Every concept has an `id`, a `revision`, a `label` and a `definition`. Every mea
 |---|---|
 | `broader` | The id of the group above it |
 | `unit` | Money, with the place of its currency, or a count, with its code. `per` names the divisor |
-| `aggregation` | `sum`, `ratio` with the ids of its `numerator` and `denominator`, or `not_defined`. `sumOver` lists the only dimensions a sum adds up across |
+| `aggregation` | `sum`, `ratio` with the ids of its `numerator` and `denominator`, or `not_defined`. `sumOver` lists the only dimensions a sum adds up across. See rule 5 |
 | `qualifiers` | The qualifiers it needs, with the allowed values and the default. `{}` means none |
 | `source` | Where the definition comes from |
 
@@ -39,6 +39,15 @@ Rules:
 2. If the source does not state a fact, the definition must say so. Do not guess.
 3. Two concepts must not share a label. A label must tell similar measures apart without the definition.
 4. A variant of a well-known measure must have its own id, and its label must name the difference. Example: `RevPAR (nights with bookings only)`.
+5. When the limit of a sum depends on the dataset, use `sumOverByDataset` in place of `sumOver`. On a dataset that is not listed, or when the caller does not know the dataset, do not re-aggregate. `onlyIf` names the qualifier value that a dimension needs. `neverTogether` names dimensions that must not be combined in one query. All names come from the `dimensions` list of the catalog.
+
+```yaml
+aggregation:
+  kind: sum
+  sumOverByDataset: {flagship: [property, night, segment], duetto: [night, segment, room_type_name]}
+  onlyIf: {property: {currencyBasis: group_default}}
+  neverTogether: {duetto: [[room_type_name, segment]]}
+```
 
 ## 4. How a field binds to a concept
 
@@ -126,7 +135,7 @@ A plain number that becomes an object is a change of row shape. An existing API 
 4. Fields may be added within a major API version. To remove a field, or to change its type or concept, make a new major version.
 5. Clients must ignore unknown fields, and must treat an unknown `state` as not usable.
 6. A ratio is aggregated from the sums of its parts, and is never averaged. Each part may be summed only over the dimensions it adds up across. For a total over any other dimension, query again without that grouping. Example: bookings capacity adds up across properties and nights, not across segments.
-7. A `sum` without `sumOver` is unstated, and `not_defined` is undefined. Both mean: do not re-aggregate. Query again at the grain you need. The denominator of a ratio must have `sumOver` or be `not_defined`.
+7. A `sum` without a limit is unstated, and `not_defined` is undefined. Both mean: do not re-aggregate. Query again at the grain you need. Each part of a ratio must state its limit or be `not_defined`.
 
 ## 8. Settled and open
 
@@ -134,10 +143,10 @@ Settled for the pilot (ar-Tkz@1223):
 
 - The pilot uses the label RevPAR for four meanings, so there are four ids: `hotel.bookings.revpar`, `hotel.bookings.revpar_nights_with_bookings`, `hotel.market.revpar` and `hotel.adjusted.revpar`.
 - The two bookings ids stay separate because their denominators differ. One counts every night in the period, the other only nights with a booking row in the queried group.
+- A move from `not_defined` to a defined `sumOver` needs a new id.
 
 Open:
 
 - The market and adjusted sources do not state net or gross. When the owner states it, reword the definitions and raise the revisions.
 - The adjusted source does not state its currency basis. A proven basis changes a qualifier, so after release it needs a new id.
-- The revenue concepts have no `sumOver`. Until it is ruled, a client cannot aggregate any RevPAR from its parts.
 - One response cannot hold two currencies or two bases. A list of properties with different local currencies needs a rule before it can conform.

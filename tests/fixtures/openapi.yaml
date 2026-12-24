@@ -51,14 +51,34 @@ paths:
                     hotel.bookings.accommodation_revenue:
                       revision: 1
                       label: Bookings accommodation revenue
-                      definition: Room revenue of reservations on the books at the as-of date, for the stay dates. Ancillary
-                        revenue and cancellation fees are not included.
+                      definition: 'Room revenue of reservations on the books at the as-of date, for the stay dates.
+                        Ancillary revenue and cancellation fees are not included. What it adds up across depends on
+                        the dataset: see sumOverByDataset. Do not re-aggregate it on a dataset that is not listed.
+                        Add amounts of different properties only when the currency basis is group_default. Under property_local
+                        they must not be added, and the API does not refuse such a query today. On the dataset duetto,
+                        never combine room type with segment or macro segment.'
                       broader: hotel.rooms_performance
-                      unit:
-                        kind: money
-                        currencyFrom: qualifiers.currency
+                      unit: {kind: money, currencyFrom: qualifiers.currency}
                       aggregation:
                         kind: sum
+                        sumOverByDataset:
+                          flagship: [property, night, macro_segment, segment, pms_segment, rate_plan, pricing_classification,
+                            channel_display, channel_name, channel_type, room_type_name, room_type_id, room_type_group,
+                            booking_date, arrival_date, lead_time, length_of_stay, reservation_id, status, day_use,
+                            company, group, guest_country, loyalty_level, event_name, event_category]
+                          showcase: [property, night, macro_segment, segment, pms_segment, rate_plan, pricing_classification,
+                            channel_display, channel_name, channel_type, room_type_name, room_type_id, room_type_group,
+                            booking_date, arrival_date, lead_time, length_of_stay, reservation_id, status, day_use,
+                            company, group, guest_country, loyalty_level]
+                          matched: [property, night, macro_segment, channel_display, channel_name, room_type_id, booking_date,
+                            lead_time, day_use, event_name, event_category]
+                          duetto: [property, night, macro_segment, segment, room_type_name]
+                        onlyIf:
+                          property: {currencyBasis: group_default}
+                        neverTogether:
+                          duetto:
+                          - [room_type_name, segment]
+                          - [room_type_name, macro_segment]
                       href: /concepts/hotel.bookings.accommodation_revenue
                     hotel.bookings.capacity_all_nights:
                       revision: 1
@@ -153,14 +173,18 @@ paths:
                     hotel.market.property_revenue:
                       revision: 1
                       label: Market property revenue
-                      definition: The property's own accommodation revenue as reported to STR, for past stay dates. The
-                        source does not state whether it is net or gross.
+                      definition: The property's own accommodation revenue as reported to STR, for past stay dates.
+                        The source does not state whether it is net or gross. On the datasets flagship and showcase
+                        it adds up across nights and macro segments. On matched it adds up across nights only. Never
+                        add amounts of different properties. Do not re-aggregate it on any other dataset.
                       broader: hotel.rooms_performance
-                      unit:
-                        kind: money
-                        currencyFrom: qualifiers.currency
+                      unit: {kind: money, currencyFrom: qualifiers.currency}
                       aggregation:
                         kind: sum
+                        sumOverByDataset:
+                          flagship: [night, macro_segment]
+                          showcase: [night, macro_segment]
+                          matched: [night]
                       href: /concepts/hotel.market.property_revenue
                     hotel.market.property_capacity:
                       revision: 1
@@ -199,32 +223,26 @@ paths:
                     hotel.adjusted.revpar:
                       revision: 1
                       label: Adjusted-capacity RevPAR
-                      definition: >-
-                        Room revenue divided by adjusted capacity. The source does not state how capacity is adjusted,
-                        the currency, its basis, or whether revenue is net or gross. Amounts are withheld. How its capacity
-                        adds up is not defined: do not re-aggregate values. Query again at the grain you need.
+                      definition: 'Booked revenue divided by adjusted capacity. The source does not state how capacity
+                        is adjusted, the currency, its basis, or whether revenue is net or gross. Amounts are withheld.
+                        How its capacity adds up is not defined: do not re-aggregate values. Query again at the grain
+                        you need.'
                       broader: hotel.rooms_performance
-                      unit:
-                        kind: money
-                        currencyFrom: qualifiers.currency
-                        per: adjusted_room_night
-                      aggregation:
-                        kind: ratio
-                        numerator: hotel.adjusted.room_revenue
-                        denominator: hotel.adjusted.capacity
+                      unit: {kind: money, currencyFrom: qualifiers.currency, per: adjusted_room_night}
+                      aggregation: {kind: ratio, numerator: hotel.booked_revenue, denominator: hotel.adjusted.capacity}
                       href: /concepts/hotel.adjusted.revpar
-                    hotel.adjusted.room_revenue:
+                    hotel.booked_revenue:
                       revision: 1
-                      label: Room revenue, adjusted-capacity source
-                      definition: Room revenue from the source that reports adjusted capacity. The source does not state
-                        the currency, its basis, or whether revenue is net or gross. Amounts are withheld.
+                      label: Booked revenue
+                      definition: Room revenue on the books. Amounts are withheld because their currency is unproven.
+                        The source does not state the currency basis, or whether revenue is net or gross. It adds
+                        up across nights within one hotel only. Never add amounts of different properties.
                       broader: hotel.rooms_performance
-                      unit:
-                        kind: money
-                        currencyFrom: qualifiers.currency
+                      unit: {kind: money, currencyFrom: qualifiers.currency}
                       aggregation:
                         kind: sum
-                      href: /concepts/hotel.adjusted.room_revenue
+                        sumOver: [night]
+                      href: /concepts/hotel.booked_revenue
                     hotel.adjusted.capacity:
                       revision: 1
                       label: Adjusted capacity
@@ -241,7 +259,7 @@ paths:
                 qualifiers: {currency: null, currencyBasis: not_stated}
                 provenance: {source: synthetic-rms, snapshotId: snap-0003, asOf: "2030-03-08T00:00:00Z"}
                 adjustedRevpar: {state: unavailable, value: null, reason: amount_withheld}
-                adjustedRoomRevenue: {state: unavailable, value: null, reason: amount_withheld}
+                bookedRevenue: {state: unavailable, value: null, reason: amount_withheld}
                 adjustedCapacity: {state: present, value: 100}
 components:
   schemas:
@@ -333,8 +351,8 @@ components:
       allOf:
         - {$ref: "#/components/schemas/Envelope"}
         - type: object
-          required: [adjustedRevpar, adjustedRoomRevenue, adjustedCapacity]
+          required: [adjustedRevpar, bookedRevenue, adjustedCapacity]
           properties:
             adjustedRevpar: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.adjusted.revpar}
-            adjustedRoomRevenue: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.adjusted.room_revenue}
+            bookedRevenue: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.booked_revenue}
             adjustedCapacity: {$ref: "#/components/schemas/MetricValue", x-concept: hotel.adjusted.capacity}

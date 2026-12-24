@@ -40,10 +40,11 @@ MEASURE_KEYS = ["broader", "unit", "aggregation", "qualifiers", "source"]
 TEXT = {"type": "string", "pattern": r"\S"}
 CATALOG_SCHEMA: Node = {
     "type": "object",
-    "required": ["version", "concepts"],
+    "required": ["version", "dimensions", "concepts"],
     "additionalProperties": False,
     "properties": {
         "version": {"type": "string", "pattern": r"^\d+\.\d+\.\d+$"},
+        "dimensions": {"type": "array", "items": {"$ref": "#/$defs/name"}, "minItems": 1, "uniqueItems": True},
         "concepts": {
             "type": "object",
             "minProperties": 1,
@@ -52,6 +53,8 @@ CATALOG_SCHEMA: Node = {
         },
     },
     "$defs": {
+        "name": {"type": "string", "pattern": r"^[a-z][a-z0-9_]*$"},
+        "names": {"type": "array", "items": {"$ref": "#/$defs/name"}, "minItems": 1, "uniqueItems": True},
         "concept": {
             "type": "object",
             "required": ["revision", "label", "definition"],
@@ -71,8 +74,17 @@ CATALOG_SCHEMA: Node = {
                 "aggregation": {"oneOf": [
                     {"type": "object", "required": ["kind"], "additionalProperties": False,
                      "properties": {"kind": {"const": "sum"},
-                                    "sumOver": {"type": "array", "items": {"enum": ["property", "night"]},
-                                                "minItems": 1, "uniqueItems": True}}},
+                                    "sumOver": {"$ref": "#/$defs/names"},
+                                    "sumOverByDataset": {"type": "object", "minProperties": 1,
+                                                         "propertyNames": {"$ref": "#/$defs/name"},
+                                                         "additionalProperties": {"$ref": "#/$defs/names"}},
+                                    "onlyIf": {"type": "object", "minProperties": 1, "additionalProperties": {
+                                        "type": "object", "minProperties": 1, "additionalProperties": TEXT}},
+                                    "neverTogether": {"type": "object", "minProperties": 1, "additionalProperties": {
+                                        "type": "array", "minItems": 1, "uniqueItems": True, "items": {
+                                            "allOf": [{"$ref": "#/$defs/names"}, {"minItems": 2}]}}}},
+                     "not": {"required": ["sumOver", "sumOverByDataset"]},
+                     "dependentRequired": {"neverTogether": ["sumOverByDataset"]}},
                     {"type": "object", "required": ["kind"], "additionalProperties": False,
                      "properties": {"kind": {"const": "not_defined"}}},
                     {"type": "object", "required": ["kind", "numerator", "denominator"],
@@ -90,6 +102,12 @@ CATALOG_SCHEMA: Node = {
             },
             # A concept with any measure attribute needs all of them; a group has none.
             "dependentRequired": {k: MEASURE_KEYS for k in IDENTITY},
+            # Capacity is a property-and-night quantity, on every dataset.
+            "if": {"required": ["unit"], "properties": {"unit": {"required": ["code"], "properties": {
+                "code": {"const": "room_night"}}}}},
+            "then": {"properties": {"aggregation": {
+                "propertyNames": {"enum": ["kind", "sumOver", "numerator", "denominator"]},
+                "properties": {"sumOver": {"items": {"enum": ["property", "night"]}}}}}},
         }
     },
 }
@@ -130,7 +148,30 @@ def load(path: Path) -> Node:
 
 def check_shape(catalog: Node) -> list[str]:
     """Shape of the catalog. The other catalog checks need it to be valid."""
-    return [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(CATALOG_SCHEMA).iter_errors(catalog)]
+    errs = [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(CATALOG_SCHEMA).iter_errors(catalog)]
+    if errs:
+        return errs
+    names = set(catalog["dimensions"])
+    return [f"CATALOG: {cid}: aggregation: {fault}" for cid, c in catalog["concepts"].items()
+            for fault in sum_limit_faults(c, names)]
+
+
+def sum_limit_faults(concept: Node, names: set[str]) -> Iterator[str]:
+    """Names in the limits of a sum that nothing defines, so the limit would have no effect."""
+    agg = concept.get("aggregation", {})
+    by_dataset = agg.get("sumOverByDataset", {})
+    summable = set(agg.get("sumOver", [])).union(*by_dataset.values())
+    for name in sorted(summable - names):
+        yield f"{name} is not in the list of dimensions"
+    for name, condition in agg.get("onlyIf", {}).items():
+        if name not in summable:
+            yield f"onlyIf names {name}, which is not summable"
+        for qualifier, value in condition.items():
+            if value not in concept["qualifiers"].get(qualifier, {}).get("values", []):
+                yield f"onlyIf needs {qualifier} {value}, which the concept does not allow"
+    for dataset, combinations in agg.get("neverTogether", {}).items():
+        for name in sorted(set().union(*combinations) - set(by_dataset.get(dataset, []))):
+            yield f"neverTogether names {name}, which is not summable on {dataset}"
 
 
 def check_catalog(catalog: Node) -> list[str]:
@@ -146,9 +187,9 @@ def check_catalog(catalog: Node) -> list[str]:
                 errs.append(f"CATALOG: {cid}: {link} names {target}, which is not another concept")
             elif link in ("numerator", "denominator") and target and "unit" not in concepts[target]:
                 errs.append(f"CATALOG: {cid}: {link} {target} is a group, not a measure")
-            elif link == "denominator" and target and concepts[target]["aggregation"] == {"kind": "sum"}:
-                errs.append(f"CATALOG: {cid}: denominator {target} does not state what it adds up across; "
-                            f"give it sumOver or the kind not_defined")
+            elif link in ("numerator", "denominator") and target and concepts[target]["aggregation"] == {"kind": "sum"}:
+                errs.append(f"CATALOG: {cid}: {link} {target} does not state what it adds up across; "
+                            f"give it sumOver, sumOverByDataset or the kind not_defined")
         if c.get("unit", {}).get("kind") == "money" and not {"currency", "currencyBasis"} <= c["qualifiers"].keys():
             errs.append(f"CATALOG: {cid}: money needs the qualifiers currency and currencyBasis")
         for name, q in c.get("qualifiers", {}).items():

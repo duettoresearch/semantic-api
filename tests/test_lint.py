@@ -461,6 +461,82 @@ def test_t8_not_defined_becomes_a_defined_sum_under_the_same_id(tmp_path: Path) 
     assert_only(lint_planted(tmp_path, plant), "T8 meaning changed", ADJUSTED_CAPACITY, "changed aggregation")
 
 
+# --- revenue: what a sum adds up across, per dataset (ar-Tkz@1223) ---
+
+BOOKINGS_REVENUE = "hotel.bookings.accommodation_revenue"
+
+
+def test_revenue_states_how_it_adds_up() -> None:
+    concepts = load(CATALOG)["concepts"]
+    bookings = concepts[BOOKINGS_REVENUE]["aggregation"]
+    lists = {k: set(v) for k, v in bookings["sumOverByDataset"].items()}
+    assert lists.keys() == {"flagship", "showcase", "matched", "duetto"}
+    assert lists["flagship"] - lists["showcase"] == {"event_name", "event_category"}
+    assert lists["showcase"] < lists["flagship"]
+    assert not lists["matched"] & {"segment", "rate_plan", "company", "channel_type"}
+    assert lists["duetto"] == {"property", "night", "macro_segment", "segment", "room_type_name"}
+    assert bookings["onlyIf"] == {"property": {"currencyBasis": "group_default"}}
+    assert bookings["neverTogether"] == {"duetto": [["room_type_name", "segment"], ["room_type_name", "macro_segment"]]}
+    assert "API does not refuse such a query today" in concepts[BOOKINGS_REVENUE]["definition"]
+    assert concepts["hotel.market.property_revenue"]["aggregation"]["sumOverByDataset"] == {
+        "flagship": ["night", "macro_segment"], "showcase": ["night", "macro_segment"], "matched": ["night"]}
+    assert concepts["hotel.booked_revenue"]["aggregation"] == {"kind": "sum", "sumOver": ["night"]}
+    assert concepts["hotel.adjusted.revpar"]["aggregation"]["numerator"] == "hotel.booked_revenue"
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"sumOverByDataset": {"flagship": ["nite"]}, "onlyIf": None, "neverTogether": None}, "nite is not in the list"),
+    ({"sumOverByDataset": {}}, "sumOverByDataset"),
+    ({"sumOverByDataset": {"flagship": []}}, "sumOverByDataset"),
+    ({"sumOverByDataset": ["night"]}, "sumOverByDataset"),
+    ({"sumOver": ["night"]}, "sumOver"),
+    ({"onlyIf": {"nite": {"currencyBasis": "group_default"}}}, "onlyIf names nite"),
+    ({"onlyIf": {"property": {"currencyBasis": "grp"}}}, "onlyIf needs currencyBasis grp"),
+    ({"onlyIf": {"property": "group_default"}}, "onlyIf"),
+    ({"neverTogether": {"duetto": [["segment"]]}}, "neverTogether"),
+    ({"neverTogether": {"duetto": [["rate_plan", "segment"]]}}, "neverTogether names rate_plan"),
+    ({"neverTogether": {"duett": [["night", "property"]]}}, "not summable on duett"),
+])
+def test_malformed_sum_limits_are_rejected(tmp_path: Path, change: Node, message: str) -> None:
+    def plant(_: Node, k: Node) -> None:
+        agg = k["concepts"][BOOKINGS_REVENUE]["aggregation"] | change
+        k["concepts"][BOOKINGS_REVENUE]["aggregation"] = {key: v for key, v in agg.items() if v is not None}
+    status, out = lint_planted(tmp_path, plant)
+    assert status == 1, out
+    assert all(line.startswith("CATALOG:") for line in out[:-1]), out
+    assert any(BOOKINGS_REVENUE in line and message in line for line in out), out
+
+
+def test_capacity_has_no_per_dataset_limit(tmp_path: Path) -> None:
+    def plant(_: Node, k: Node) -> None:
+        k["concepts"][BOOKINGS_CAPACITY[1]]["aggregation"] = {"kind": "sum", "sumOverByDataset": {"duetto": ["night"]}}
+    assert_only(lint_planted(tmp_path, plant), "CATALOG:", BOOKINGS_CAPACITY[1], "sumOverByDataset")
+
+
+def test_numerator_must_state_what_it_adds_up_across(tmp_path: Path) -> None:
+    def plant(_: Node, k: Node) -> None:
+        k["concepts"]["hotel.booked_revenue"].update(aggregation={"kind": "sum"}, revision=2)
+    status, out = lint_planted(tmp_path, plant)
+    assert (status, len(out)) == (1, 3), out
+    assert out[0].startswith("CATALOG: hotel.adjusted.revpar: numerator hotel.booked_revenue does not state"), out
+    assert out[1].startswith("T8 meaning changed") and "changed aggregation" in out[1], out
+
+
+@pytest.mark.parametrize("change", [
+    lambda agg: agg["sumOverByDataset"].pop("matched"),
+    lambda agg: agg["sumOverByDataset"]["showcase"].append("event_name"),
+    lambda agg: agg.pop("onlyIf"),
+    lambda agg: agg.pop("neverTogether"),
+])
+def test_t8_revenue_limit_changes_under_the_same_id(tmp_path: Path, change: Callable[[Node], object]) -> None:
+    def plant(c: Node, k: Node) -> None:
+        sent = [example(c, p)["semantics"]["concepts"] for p in ("/bookings/daily", "/bookings/summary")]
+        for concepts in (k["concepts"], *sent):  # keep the contract in step, so only T8 fires
+            concepts[BOOKINGS_REVENUE]["revision"] = 2
+            change(concepts[BOOKINGS_REVENUE]["aggregation"])
+    assert_only(lint_planted(tmp_path, plant), "T8 meaning changed", BOOKINGS_REVENUE, "changed aggregation")
+
+
 # --- catalog rulings (ar-Tkz@1223) ---
 
 def test_revpar_over_nights_with_bookings_is_separate_and_says_how_it_differs() -> None:
