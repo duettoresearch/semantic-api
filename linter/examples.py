@@ -23,16 +23,26 @@ def target(doc: Node, ref: str) -> Node:
     return found
 
 
-def stray_values(value: Any, at: str, declared: set[str]) -> Iterator[str]:
+Path = tuple[str | int, ...]  # names and list positions below the example; a name may contain any text
+Rows = dict[Path, dict[str, tuple[str, Any]]]  # path of an object -> field -> (concept, value)
+ITEM = -1  # stands for every position of a list
+
+
+def show(path: Path) -> str:
+    """A path as text, for messages only."""
+    return "$" + "".join("[]" if p == ITEM else f"[{p}]" if isinstance(p, int) else f".{p}" for p in path)
+
+
+def stray_values(value: Any, at: Path, declared: set[Path]) -> Iterator[Path]:
     """Places in example data that look like a measure and are not one of the declared measures."""
     if isinstance(value, dict):
         if {"state", "value"} <= value.keys() and at not in declared:
             yield at
         for name, x in value.items():
-            yield from stray_values(x, f"{at}.{name}", declared)
+            yield from stray_values(x, (*at, name), declared)
     elif isinstance(value, list):
         for i, x in enumerate(value):
-            yield from stray_values(x, f"{at}[{i}]", declared)
+            yield from stray_values(x, (*at, i), declared)
 
 
 class ExampleChecks:
@@ -44,47 +54,49 @@ class ExampleChecks:
         self.concepts: Node = catalog["concepts"]
         self.errs = errs
 
-    def check_response(self, where: str, media: Node, schema: Node, expected: set[str]) -> None:
+    def check_response(self, where: str, media: Node, schema: Node, expected: set[tuple[Path, str]]) -> None:
+        """`expected` holds the place and the concept of every measure field under the schema."""
         examples = [media["example"]] if "example" in media else []
         for ex in media.get("examples", {}).values():
             if "value" not in ex:
                 raise InputError(f"{where}: an example has no inline value")
             examples.append(ex["value"])
-        if "None" in expected:
+        if any(cid == "None" for _, cid in expected):
             self.errs.append(f"T6 unbound measure: {where} sends a measure that has no x-concept")
-        used: set[str] = set()
+        shown: set[Path] = set()
         for example in examples:
-            used |= self.check_example(where, schema, example)
-        missing = expected - used - {"None"}
+            shown |= self.check_example(where, schema, example)
+        missing = sorted(f"{show(place)} ({cid})" for place, cid in expected if place not in shown and cid != "None")
         if missing:
-            self.errs.append(f"CONTRACT: {where}: no example shows {', '.join(sorted(missing))}")
+            self.errs.append(f"CONTRACT: {where}: no example shows {', '.join(missing)}")
 
-    def check_example(self, where: str, schema: Node, example: Any) -> set[str]:
-        rows: dict[str, dict[str, tuple[str, Any]]] = {}
-        self.measures(schema, example, "$", rows)
-        bad_values: set[str] = set()
+    def check_example(self, where: str, schema: Node, example: Any) -> set[Path]:
+        """Return the place of every measure field that the example shows."""
+        rows: Rows = {}
+        self.measures(schema, example, (), rows)
+        bad_values: set[Path] = set()
         for at, fields in rows.items():
             for name, (_, value) in fields.items():
                 if message := state_fault(value):
-                    bad_values.add(f"{at}.{name}")
-                    self.errs.append(f"T4 state and value disagree: {where} {at}.{name}: {message}")
-        self.errs += [f"CONTRACT: {where} {at}: a state and a value that no measure field of the schema declares"
-                      for at in stray_values(example, "$", {f"{at}.{name}" for at in rows for name in rows[at]})]
+                    bad_values.add((*at, name))
+                    self.errs.append(f"T4 state and value disagree: {where} {show((*at, name))}: {message}")
+        self.errs += [f"CONTRACT: {where} {show(at)}: a state and a value that no measure field of the schema "
+                      "declares" for at in stray_values(example, (), {(*at, name) for at in rows for name in rows[at]})]
         validator = Draft202012Validator({"allOf": [schema], "components": self.doc.get("components", {})},
                                          format_checker=FormatChecker(), registry=Registry())
         for e in validator.iter_errors(example):
-            if not any(e.json_path == p or e.json_path.startswith(p + ".") for p in bad_values):
+            if not any(tuple(e.absolute_path)[:len(p)] == p for p in bad_values):
                 self.errs.append(f"SCHEMA: {where} {e.json_path}: {e.message[:120]}")
         for at, fields in rows.items():
-            self.check_ratios(f"{where} {at}", at, fields, bad_values)
+            self.check_ratios(f"{where} {show(at)}", at, fields, bad_values)
         used = {cid for fields in rows.values() for cid, _ in fields.values() if cid in self.concepts}
         envelope = example if isinstance(example, dict) else {}  # a list has no place for them, so it fails
         self.check_semantics(where, envelope.get("semantics"), used)
         self.check_qualifiers(where, envelope.get("qualifiers"), used)
-        return used
+        return {(*(ITEM if isinstance(p, int) else p for p in at), name) for at in rows for name in rows[at]}
 
-    def measures(self, schema: Node, value: Any, at: str, out: dict[str, dict[str, tuple[str, Any]]]) -> None:
-        """Collect the measures of one example: object path -> field -> (concept, value)."""
+    def measures(self, schema: Node, value: Any, at: Path, out: Rows) -> None:
+        """Collect the measures of one example."""
         if "$ref" in schema:
             self.measures(target(self.doc, schema["$ref"]), value, at, out)
         for sub in schema.get("allOf", []):
@@ -96,12 +108,12 @@ class ExampleChecks:
                 if p.get("$ref") == METRIC:
                     out.setdefault(at, {})[name] = (str(p.get("x-concept")), value[name])
                 else:
-                    self.measures(p, value[name], f"{at}.{name}", out)
+                    self.measures(p, value[name], (*at, name), out)
         elif isinstance(value, list) and isinstance(schema.get("items"), dict):
             for i, item in enumerate(value):
-                self.measures(schema["items"], item, f"{at}[{i}]", out)
+                self.measures(schema["items"], item, (*at, i), out)
 
-    def check_ratios(self, where: str, at: str, fields: dict[str, tuple[str, Any]], bad: set[str]) -> None:
+    def check_ratios(self, where: str, at: Path, fields: dict[str, tuple[str, Any]], bad: set[Path]) -> None:
         by_concept: dict[str, str] = {}
         for name, (cid, _) in fields.items():
             if by_concept.setdefault(cid, name) != name and cid in self.concepts:
@@ -114,7 +126,7 @@ class ExampleChecks:
             if None in parts:
                 self.errs.append(f"T2 ratio does not recompute: {where}.{name} is sent without both of its parts")
                 continue
-            if any(f"{at}.{f}" in bad for f in (name, *parts)):
+            if any((*at, str(f)) in bad for f in (name, *parts)):
                 continue  # already reported as T4
             top, bottom = (fields[str(f)][1] for f in parts)
             allowed = ratio_states(top, bottom)

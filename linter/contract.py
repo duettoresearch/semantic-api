@@ -3,13 +3,15 @@
 import re
 from typing import Any
 
+from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema_path import SchemaPath
 from openapi_spec_validator.shortcuts import get_validator_cls
 
 from linter.accepted import DATA, METRIC, OBJECTS
-from linter.examples import ExampleChecks, stray_values, target
+from linter.examples import ITEM, ExampleChecks, Path, show, stray_values, target
 from linter.inputs import InputError, Node
-from linter.walk import Walk
+from linter.states import definition_faults
+from linter.walk import Walk, escape
 
 REF_KEYS = ("$ref", "$dynamicRef", "$recursiveRef")
 DATA_KEYWORDS = [k for k, kind in OBJECTS["schema"].items() if kind == DATA]
@@ -24,6 +26,8 @@ def check_contract(doc: Node, catalog: Node) -> list[str]:
     walk = Walk(doc).run()
     if fault := openapi_fault(doc):
         return [fault]
+    if faults := schema_faults(walk.schemas):
+        return faults
     return ContractLinter(walk, catalog).run()
 
 
@@ -53,6 +57,19 @@ def openapi_fault(contract: Node) -> str | None:
     except Exception as e:  # noqa: BLE001 - any validator failure means the contract is not usable
         return f"OPENAPI: {type(e).__name__}: {(str(e).splitlines() or ['no message'])[0]}"
     return None
+
+
+def schema_faults(schemas: dict[str, Node]) -> list[str]:
+    """Keywords with a value that JSON Schema does not allow, in every schema that the walk found.
+
+    The OpenAPI validator reads only some of the schemas. The walk finds all of them.
+    """
+    checker = Draft202012Validator(Draft202012Validator.META_SCHEMA, format_checker=FormatChecker())
+    found: dict[str, str] = {}  # a nested schema is found more than once
+    for at, schema in schemas.items():
+        for e in checker.iter_errors(schema):
+            found.setdefault("/".join([at, *(escape(str(p)) for p in e.absolute_path)]), e.message)
+    return [f"SCHEMA: {at}: {message[:120]}" for at, message in found.items()]
 
 
 class ContractLinter:
@@ -90,6 +107,7 @@ class ContractLinter:
         bound: dict[str, str] = {}
         for at, schema in self.walk.schemas.items():
             if at == METRIC:
+                self.errs += [f"CONTRACT: {at}: {fault}" for fault in definition_faults(schema)]
                 continue
             if schema.get("$ref") == METRIC or "x-concept" in schema:
                 self.check_binding(schema, at)
@@ -115,8 +133,9 @@ class ContractLinter:
             self.check_data(at, data)
 
     def check_data(self, where: str, data: Any) -> None:
-        for at in stray_values(data, "$", set()):
-            self.errs.append(f"CONTRACT: {where} {at}: a state and a value that no measure field of the schema declares")
+        for at in stray_values(data, (), set()):
+            self.errs.append(f"CONTRACT: {where} {show(at)}: a state and a value that no measure field of the schema "
+                             "declares")
 
     def check_binding(self, node: Node, where: str) -> None:
         cid = node.get("x-concept")
@@ -132,26 +151,28 @@ class ContractLinter:
                              f"$ref to MetricValue, so its state cannot be checked")
 
     def reachable(self, schema: Node, where: str, *, named: bool = False, followed: bool = True,
-                  seen: frozenset[str] = frozenset()) -> set[str]:
-        """Concepts of the measures under a schema. Reports measures that the example checks would not find."""
+                  seen: frozenset[str] = frozenset(), place: Path = ()) -> set[tuple[Path, str]]:
+        """Place and concept of each measure field under a schema. Reports those the example checks would not find."""
         ref = schema.get("$ref")
         if ref == METRIC:
             if not (named and followed):
                 self.errs.append(f"CONTRACT: {where}: a MetricValue must be a named property reached through "
                                  "properties, items or allOf")
-            return {str(schema.get("x-concept"))}
-        found: set[str] = set()
+            return {(place, str(schema.get("x-concept")))}
+        found: set[tuple[Path, str]] = set()
         if ref is not None and ref not in seen:
             aimed = target(self.walk.doc, ref)
             if aimed.get("$ref") == METRIC:
                 self.errs.append(f"CONTRACT: {where}: {ref} is an alias of MetricValue; a measure must reference "
                                  "MetricValue directly")
-            found |= self.reachable(aimed, where, named=named, followed=followed, seen=seen | {ref})
-        # (schema, is it a named property, do the example checks follow it)
-        subs = [(s, True, followed) for s in schema.get("properties", {}).values()]
-        subs += [(s, False, followed) for s in [schema.get("items"), *schema.get("allOf", [])]]
-        subs += [(s, False, False) for s in [schema.get("additionalProperties"), *schema.get("oneOf", [])]]
-        for sub, name, follow in subs:
+            found |= self.reachable(aimed, where, named=named, followed=followed, seen=seen | {ref},
+                                    place=place)
+        # (schema, its place, is it a named property, do the example checks follow it)
+        subs = [(s, (*place, name), True, followed) for name, s in schema.get("properties", {}).items()]
+        subs += [(schema.get("items"), (*place, ITEM), False, followed)]
+        subs += [(s, place, False, followed) for s in schema.get("allOf", [])]
+        subs += [(s, place, False, False) for s in [schema.get("additionalProperties"), *schema.get("oneOf", [])]]
+        for sub, below, is_named, follow in subs:
             if isinstance(sub, dict):
-                found |= self.reachable(sub, where, named=name, followed=follow, seen=seen)
+                found |= self.reachable(sub, where, named=is_named, followed=follow, seen=seen, place=below)
         return found
