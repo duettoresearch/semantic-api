@@ -20,7 +20,7 @@ uv sync --locked
 
 ## Lint
 
-**Do not use `lint.py` as a release gate.** See [known gaps](#known-gaps).
+`lint.py` may be used as a release gate for what it [proves](#what-the-linter-proves). It does not check the [known gaps](#known-gaps).
 
 No catalog is released yet, so today the command is:
 
