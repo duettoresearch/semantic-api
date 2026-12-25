@@ -76,10 +76,31 @@ class Walk:
         for at, ref in self.refs:
             if ref not in self.schemas:
                 self.refused.append(f"{at}: $ref {ref!r} is refused; it does not name an accepted schema")
+        self.refuse_cycles()
         if self.refused:
             raise InputError(*dict.fromkeys(self.refused))
         self.bodies = [b for b in self.bodies if b.label not in self.used]
         return self
+
+    def refuse_cycles(self) -> None:
+        """Refuse a schema that refers to itself and holds a measure: no example can show every level of it."""
+        below: dict[str, list[str]] = {}  # schema -> the schemas inside it, and the one it refers to
+        for at in self.schemas:
+            parent = at.rpartition("/")[0]
+            while parent and parent not in self.schemas:
+                parent = parent.rpartition("/")[0]
+            below.setdefault(parent, []).append(at)
+        for at, ref in self.refs:
+            below.setdefault(at, []).append(ref)
+        for at, ref in self.refs:
+            reached, waiting = {ref}, [ref]
+            while waiting:
+                new = set(below.get(waiting.pop(), [])) - reached
+                reached |= new
+                waiting += new
+            if at in reached and METRIC in reached:
+                self.refused.append(f"{at}: $ref {ref!r} is refused; it makes a schema that refers to itself and "
+                                    "holds a measure")
 
     def visit(self, kind: str, node: Any, at: str, place: Place) -> None:
         if kind in LEAVES:
