@@ -43,6 +43,8 @@ dimensions:
   - loyalty_level
   - event_name
   - event_category
+# The only dataset names that `aggregation` may use.
+datasets: [flagship, showcase, matched, duetto]
 concepts:
   hotel.rooms_performance:
     revision: 1

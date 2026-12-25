@@ -16,6 +16,7 @@ CATALOG_SCHEMA: Node = {
     "properties": {
         "version": {"type": "string", "pattern": r"^\d+\.\d+\.\d+$"},
         "dimensions": {"type": "array", "items": {"$ref": "#/$defs/name"}, "minItems": 1, "uniqueItems": True},
+        "datasets": {"$ref": "#/$defs/names"},
         "concepts": {
             "type": "object",
             "minProperties": 1,
@@ -84,23 +85,32 @@ CATALOG_SCHEMA: Node = {
 }
 
 
-def check_shape(catalog: Node) -> list[str]:
-    """Shape of the catalog. The other catalog checks need it to be valid."""
+def check_shape(catalog: Node, *, released: bool = False) -> list[str]:
+    """Shape of the catalog. The other catalog checks need it to be valid.
+
+    A released catalog may be older than the list of datasets, so only there the list may be absent.
+    """
     errs = [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(CATALOG_SCHEMA).iter_errors(catalog)]
+    if "datasets" not in catalog and not released:
+        errs.append("CATALOG: $: 'datasets' is a required property")
     if errs:
         return errs
     names = set(catalog["dimensions"])
+    datasets = set(catalog["datasets"]) if "datasets" in catalog else None
     return [f"CATALOG: {cid}: aggregation: {fault}" for cid, c in catalog["concepts"].items()
-            for fault in sum_limit_faults(c, names)]
+            for fault in sum_limit_faults(c, names, datasets)]
 
 
-def sum_limit_faults(concept: Node, names: set[str]) -> Iterator[str]:
+def sum_limit_faults(concept: Node, names: set[str], datasets: set[str] | None) -> Iterator[str]:
     """Names in the limits of a sum that nothing defines, so the limit would have no effect."""
     agg = concept.get("aggregation", {})
     by_dataset = agg.get("sumOverByDataset", {})
     summable = set(agg.get("sumOver", [])).union(*by_dataset.values())
     for name in sorted(summable - names):
         yield f"{name} is not in the list of dimensions"
+    if datasets is not None:
+        for dataset in sorted((by_dataset.keys() | agg.get("neverTogether", {}).keys()) - datasets):
+            yield f"{dataset} is not in the list of datasets"
     for name, condition in agg.get("onlyIf", {}).items():
         if name not in summable:
             yield f"onlyIf names {name}, which is not summable"

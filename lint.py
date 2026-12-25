@@ -20,7 +20,7 @@ __all__ = ["lint", "load", "main", "ratio_states"]
 def lint(contract: Node, catalog: Node, released: Node | None) -> list[str]:
     """Return every fault found; an empty list means clean."""
     old = [released] if released is not None else []
-    if errs := check_shape(catalog) + [f"released {e}" for o in old for e in check_shape(o)]:
+    if errs := check_shape(catalog) + [f"released {e}" for o in old for e in check_shape(o, released=True)]:
         return errs
     compat = [e for o in old for e in check_compat(catalog, o)]
     if errs := check_catalog(catalog) + [f"released {e}" for o in old for e in check_catalog(o)]:
