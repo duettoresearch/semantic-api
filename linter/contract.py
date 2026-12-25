@@ -7,10 +7,9 @@ from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema_path import SchemaPath
 from openapi_spec_validator.shortcuts import get_validator_cls
 
-from linter.accepted import DATA, METRIC, OBJECTS
+from linter.accepted import DATA, METRIC, METRIC_FORM, OBJECTS
 from linter.examples import ITEM, ExampleChecks, Path, show, stray_values, target
 from linter.inputs import InputError, Node
-from linter.states import definition_faults
 from linter.walk import Walk, escape
 
 REF_KEYS = ("$ref", "$dynamicRef", "$recursiveRef")
@@ -72,6 +71,13 @@ def schema_faults(schemas: dict[str, Node]) -> list[str]:
     return [f"SCHEMA: {at}: {message[:120]}" for at, message in found.items()]
 
 
+def without_words(node: Any) -> Any:
+    """A definition without its titles and descriptions. The walk refuses a MetricValue property with such a name."""
+    if isinstance(node, dict):
+        return {k: without_words(x) for k, x in node.items() if k not in ("title", "description")}
+    return [without_words(x) for x in node] if isinstance(node, list) else node
+
+
 class ContractLinter:
     """Checks what the walk collected against the catalog.
 
@@ -107,7 +113,9 @@ class ContractLinter:
         bound: dict[str, str] = {}
         for at, schema in self.walk.schemas.items():
             if at == METRIC:
-                self.errs += [f"CONTRACT: {at}: {fault}" for fault in definition_faults(schema)]
+                if without_words(schema) != METRIC_FORM:
+                    self.errs.append(f"CONTRACT: {at}: this definition is refused; only the form in the README is "
+                                     "accepted, and only its titles and descriptions may differ")
                 continue
             if schema.get("$ref") == METRIC or "x-concept" in schema:
                 self.check_binding(schema, at)

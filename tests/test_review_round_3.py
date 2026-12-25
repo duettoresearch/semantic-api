@@ -139,7 +139,7 @@ def _state(rule: Node) -> Callable[[Node], object]:
 def test_weak_metric_value_definition(tmp_path: Path, weaken: Callable[[Node], object]) -> None:
     status, out = lint_planted(tmp_path, lambda c, _: weaken(schema(c, "MetricValue")))
     assert status == 1, out
-    assert any(line.startswith(f"CONTRACT: {METRIC}: the definition allows") for line in out), out
+    assert any(line.startswith(f"CONTRACT: {METRIC}: this definition is refused") for line in out), out
 
 
 @pytest.mark.parametrize("change", [
@@ -152,7 +152,7 @@ def test_definition_that_forbids_a_legal_value(change: Callable[[Node], object])
     contract: Any = unshared(CONTRACT)
     change(schema(contract, "MetricValue"))
     found = check_contract(contract, unshared(CATALOG))
-    assert any(line.startswith(f"CONTRACT: {METRIC}: the definition refuses") for line in found), found
+    assert any(line.startswith(f"CONTRACT: {METRIC}: this definition is refused") for line in found), found
 
 
 # --- 5. names with dots ---

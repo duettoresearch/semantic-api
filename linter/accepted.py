@@ -4,7 +4,7 @@
 linter check what the keyword can carry, and add a test that a wrong measure behind it is caught.
 """
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 METRIC = "#/components/schemas/MetricValue"
 DIALECTS = ("https://json-schema.org/draft/2020-12/schema", "https://spec.openapis.org/oas/3.1/dialect/base")
@@ -15,6 +15,23 @@ SCALARS = "scalars"  # a scalar or a list of scalars
 DATA = "data"  # free example data; it must not hold a measure
 BODY_DATA = "body data"  # an example of a body; linter/examples.py checks its measures
 LEAVES = {SCALAR, SCALARS, DATA, BODY_DATA}
+
+# The one accepted definition of MetricValue, from section 6 of docs/profile.md.
+# Only titles and descriptions may differ.
+METRIC_FORM: dict[str, Any] = {
+    "type": "object",
+    "required": ["state", "value"],
+    "properties": {
+        "state": {"type": "string", "enum": ["present", "not_captured", "not_applicable", "unavailable"]},
+        "value": {"type": ["number", "null"]},
+        "reason": {"type": "string"},
+    },
+    "oneOf": [
+        {"properties": {"state": {"const": "present"}, "value": {"type": "number"}}},
+        {"properties": {"state": {"enum": ["not_captured", "not_applicable", "unavailable"]},
+                        "value": {"type": "null"}}},
+    ],
+}
 
 
 class Names(NamedTuple):
