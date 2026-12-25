@@ -39,7 +39,7 @@ Rules:
 2. If the source does not state a fact, the definition must say so. Do not guess.
 3. Two concepts must not share a label. A label must tell similar measures apart without the definition.
 4. A variant of a well-known measure must have its own id, and its label must name the difference. Example: `RevPAR (nights with bookings only)`.
-5. When the limit of a sum depends on the dataset, use `sumOverByDataset` in place of `sumOver`. On a dataset that is not listed, or when the caller does not know the dataset, do not re-aggregate. `onlyIf` names the qualifier value that a dimension needs. `neverTogether` names dimensions that must not be combined in one query. All names come from the `dimensions` list of the catalog.
+5. When the limit of a sum depends on the dataset, use `sumOverByDataset` in place of `sumOver`. On a dataset that is not listed, or when the caller does not know the dataset, do not re-aggregate. `onlyIf` names the qualifier value that a dimension needs. `neverTogether` names dimensions that must not be combined in one query. All dimension names come from the `dimensions` list of the catalog, and all dataset names from its `datasets` list.
 
 ```yaml
 aggregation:

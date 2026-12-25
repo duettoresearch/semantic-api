@@ -6,7 +6,7 @@ Rules, a concept catalog and a linter for APIs whose responses explain their own
 |---|---|
 | [docs/profile.md](docs/profile.md) | The rules: levels P0 to P4, binding, semantics, states, compatibility |
 | [catalog/revpar.yaml](catalog/revpar.yaml) | The concepts |
-| [lint.py](lint.py) | The linter |
+| [lint.py](lint.py) | The linter command. Its parts are in [linter/](linter) |
 | [tests/fixtures/openapi.yaml](tests/fixtures/openapi.yaml) | A clean example contract |
 | [docs/assessment.md](docs/assessment.md) | Research behind the profile |
 
@@ -20,13 +20,15 @@ uv sync --locked
 
 ## Lint
 
-**Do not use `lint.py` as a release gate.** It still passes some broken contracts: see [known gaps](#known-gaps).
+**Do not use `lint.py` as a release gate.** See [known gaps](#known-gaps).
 
 No catalog is released yet, so today the command is:
 
 ```sh
 uv run --locked python lint.py tests/fixtures/openapi.yaml catalog/revpar.yaml --unreleased
 ```
+
+The catalog must have a `datasets` list. A released catalog may be older than that list.
 
 After the first release, compare with the released catalog. This also runs T7 to T9:
 
@@ -35,13 +37,13 @@ git show <release-tag>:catalog/revpar.yaml > released.yaml
 uv run --locked python lint.py tests/fixtures/openapi.yaml catalog/revpar.yaml --released released.yaml
 ```
 
-To lint another API, give its OpenAPI file (YAML or JSON) as the first argument. See [what it refuses](#what-the-linter-refuses) first. One of `--released` and `--unreleased` is required, so the comparison cannot be left out by accident.
+To lint another API, give its OpenAPI file (YAML or JSON) as the first argument. See [what it accepts](#what-the-linter-accepts) first. One of `--released` and `--unreleased` is required, so the comparison cannot be left out by accident.
 
 | Exit status | Meaning |
 |---|---|
 | 0 | No fault found. The [known gaps](#known-gaps) are not checked |
 | 1 | At least one rule is broken. Each line names the fault |
-| 2 | An input or the command line cannot be used |
+| 2 | An input or the command line cannot be used, or the contract uses something that is not accepted |
 
 ## Test
 
@@ -51,22 +53,44 @@ uv run --locked pytest
 
 Each fault T1 to T9 has its own test. The test lints clean input, plants the fault, and requires that the planted fault is the only one reported.
 
+## What the linter accepts
+
+The linter accepts a listed set of OpenAPI keywords and locations, and refuses everything else. [linter/accepted.py](linter/accepted.py) is the full list, for every object from the document root down. In short:
+
+- OpenAPI 3.1.x, with the 2020-12 schema dialect.
+- `paths` and `webhooks`, with their operations, parameters, request bodies, responses, headers and callbacks.
+- `components`: `schemas`, `responses`, `parameters`, `requestBodies`, `headers` and `securitySchemes`.
+- In a schema: `properties`, `items`, `allOf`, `oneOf`, `additionalProperties`, `$ref`, `x-concept`, `type`, `required`, `enum`, `const`, the usual limits such as `minimum` and `pattern`, and descriptions and examples.
+- `x-` keys directly under `paths` and `responses`, when the value is text, a number, true, false or null.
+
+A measure may stand only in a body: a response, a request, a webhook or a callback, inline or in a component. It must be a named property with a direct `$ref` to `#/components/schemas/MetricValue`, reached through `properties`, `items` or `allOf`.
+
 ## What the linter refuses
 
-The linter is meant for a small subset of OpenAPI. It refuses the constructs below. It does not refuse every construct that it cannot check: see [known gaps](#known-gaps).
+These end with exit status 2. Each line names the keyword, name or `$ref`, and its path in the document:
 
-- An OpenAPI version other than 3.1.x.
+- Any keyword or location that is not on the list. Examples: `discriminator`, `anyOf`, `not`, `patternProperties`, `$defs`, `links`, `encoding`, `components/examples`, `components/pathItems`, the `content` of a parameter or header, and other `x-` keys.
 - A `$ref` to a URL or another file. The linter never fetches or reads one. Bundle the contract into one file first.
 - `$dynamicRef` and `$recursiveRef`.
-- An alias of `MetricValue`. A measure must be a named property with a direct `$ref` to `#/components/schemas/MetricValue`.
-- A measure that is not reached through `properties`, `items` or `allOf`, for example under `oneOf` or `additionalProperties`.
-- A concept with a unit on a field that is not a `MetricValue`.
-- A body with measures and no inline example, or whose examples leave out a measure.
+- A `$ref` that does not name an accepted schema, or a component of the right section. A component that is only a `$ref`, unless it is a schema.
+- A body without a schema.
+- Any property in `MetricValue` other than `state`, `value` and `reason`.
 - A file with duplicate keys, or with keys that are not text.
+
+These end with exit status 1:
+
+- A measure in a parameter or a header.
+- A measure under `oneOf` or `additionalProperties`, or an alias of `MetricValue`.
+- A schema that copies the `state` and `value` of `MetricValue`.
+- A concept with a unit on a field that is not a `MetricValue`.
+- `example`, `examples`, `default`, `enum` or `const` in a schema that holds a measure. Put the example in the body.
+- An example with a `state` and a `value` that no measure field declares.
+- A body with measures and no inline example, or whose examples leave out a measure.
+- A dataset or dimension name in the catalog that is not on its closed list.
 
 ## What the linter proves
 
-`lint.py` checks the contract, its examples and the catalog. It checks response bodies, and the request bodies that webhooks and callbacks send, except for the known gaps.
+`lint.py` checks the contract, its examples and the catalog. It checks every body, also in components that no operation uses. A request body with a measure follows the same rules as a response.
 
 | Fault | Checked rule |
 |---|---|
@@ -82,14 +106,13 @@ The linter is meant for a small subset of OpenAPI. It refuses the constructs bel
 
 ### Known gaps
 
-These broken inputs pass with exit status 0 today:
+These inputs pass with exit status 0 today:
 
-- **B1:** a wrong measure in a response that is reached through a `discriminator` subtype.
-- **B2:** a wrong measure in a response header.
-- **B3:** a wrong measure in the `content` of a parameter.
-- **B4:** a misspelled dataset name in `sumOverByDataset`, when linted with `--unreleased`.
+- An example field that the schema does not declare, when it is a plain number or an object without both `state` and `value`.
+- A `format` that does not exist, such as `datetim`. It has no effect.
+- A dataset or dimension name in the text of a `definition`. Only `aggregation` is checked.
 
-Reviews found these four; there may be others. The cause is that the linter refuses known bad constructs one by one. A planned rewrite accepts a short list of constructs and locations and refuses everything else, with one test per location.
+Reviews may find others.
 
 ### Out of scope
 
