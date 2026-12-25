@@ -75,7 +75,7 @@ These end with exit status 2. Each line names the keyword, name or `$ref`, and i
 - A `$ref` that does not name an accepted schema, or a component of the right section. A component that is only a `$ref`, unless it is a schema.
 - A body without a schema.
 - Any property in `MetricValue` other than `state`, `value` and `reason`.
-- A file with duplicate keys, or with keys that are not text.
+- A file with duplicate keys, or with keys that are not text. This holds inside YAML merge keys (`<<`) too.
 
 These end with exit status 1:
 
@@ -84,8 +84,10 @@ These end with exit status 1:
 - A schema that copies the `state` and `value` of `MetricValue`.
 - A concept with a unit on a field that is not a `MetricValue`.
 - `example`, `examples`, `default`, `enum` or `const` in a schema that holds a measure. Put the example in the body.
-- An example with a `state` and a `value` that no measure field declares.
-- A body with measures and no inline example, or whose examples leave out a measure.
+- An example with a `state` and a `value` at a place where the schema declares no measure field.
+- A body with measures and no inline example, or whose examples leave out a measure field. Each field counts by its place, so one shown field does not stand for another with the same concept. An empty list shows nothing.
+- A schema keyword with a value that JSON Schema does not allow, in any schema of the document.
+- A definition of `MetricValue` that allows or forbids other states and values than section 6 of the [profile](docs/profile.md).
 - A dataset or dimension name in the catalog that is not on its closed list.
 
 ## What the linter proves
@@ -109,7 +111,8 @@ These end with exit status 1:
 These inputs pass with exit status 0 today:
 
 - An example field that the schema does not declare, when it is a plain number or an object without both `state` and `value`.
-- A `format` that does not exist, such as `datetim`. It has no effect.
+- A wrong value under a `format` that has no checker here. This covers names that do not exist, such as `datetim`, and known ones such as `uri`, `uri-reference`, `duration`, `hostname`, `iri` and `json-pointer`. They have no effect.
+- An example in a body without measures that does not match its schema.
 - A dataset or dimension name in the text of a `definition`. Only `aggregation` is checked.
 
 Reviews may find others.
