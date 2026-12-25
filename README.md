@@ -132,6 +132,7 @@ These inputs pass with exit status 0 today:
 - A wrong value under a `format` that has no checker here. This covers names that do not exist, such as `datetim`, and known ones such as `uri`, `uri-reference`, `duration`, `hostname`, `iri` and `json-pointer`. They have no effect.
 - An example in a body without measures that does not match its schema.
 - A dataset or dimension name in the text of a `definition`. Only `aggregation` is checked.
+- A second YAML merge key in one mapping, when it is written with the explicit tag `!!merge`. This is the one exception to the refusal of duplicate keys.
 
 Reviews may find others.
 
