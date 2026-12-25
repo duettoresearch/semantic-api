@@ -65,6 +65,23 @@ The linter accepts a listed set of OpenAPI keywords and locations, and refuses e
 
 A measure may stand only in a body: a response, a request, a webhook or a callback, inline or in a component. It must be a named property with a direct `$ref` to `#/components/schemas/MetricValue`, reached through `properties`, `items` or `allOf`.
 
+### The accepted MetricValue
+
+A contract with measures must define `MetricValue` in this form, which follows section 6 of the [profile](docs/profile.md). Only `title` and `description` may be added or changed. The order of the names in `required`, `type` and `enum`, and of the two `oneOf` branches, must stay.
+
+```yaml
+MetricValue:
+  type: object
+  required: [state, value]
+  properties:
+    state: {type: string, enum: [present, not_captured, not_applicable, unavailable]}
+    value: {type: [number, "null"]}
+    reason: {type: string}
+  oneOf:
+    - properties: {state: {const: present}, value: {type: number}}
+    - properties: {state: {enum: [not_captured, not_applicable, unavailable]}, value: {type: "null"}}
+```
+
 ## What the linter refuses
 
 These end with exit status 2. Each line names the keyword, name or `$ref`, and its path in the document:
@@ -73,6 +90,7 @@ These end with exit status 2. Each line names the keyword, name or `$ref`, and i
 - A `$ref` to a URL or another file. The linter never fetches or reads one. Bundle the contract into one file first.
 - `$dynamicRef` and `$recursiveRef`.
 - A `$ref` that does not name an accepted schema, or a component of the right section. A component that is only a `$ref`, unless it is a schema.
+- A schema that refers to itself, directly or through others, and holds a measure. A schema that refers to itself without a measure is accepted.
 - A body without a schema.
 - Any property in `MetricValue` other than `state`, `value` and `reason`.
 - A file with duplicate keys, or with keys that are not text. This holds inside YAML merge keys (`<<`) too.
@@ -87,7 +105,7 @@ These end with exit status 1:
 - An example with a `state` and a `value` at a place where the schema declares no measure field.
 - A body with measures and no inline example, or whose examples leave out a measure field. Each field counts by its place, so one shown field does not stand for another with the same concept. An empty list shows nothing.
 - A schema keyword with a value that JSON Schema does not allow, in any schema of the document.
-- A definition of `MetricValue` that allows or forbids other states and values than section 6 of the [profile](docs/profile.md).
+- A definition of `MetricValue` in any other form than the [accepted one](#the-accepted-metricvalue).
 - A dataset or dimension name in the catalog that is not on its closed list.
 
 ## What the linter proves
