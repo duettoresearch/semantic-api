@@ -1,5 +1,7 @@
 # semantic-api
 
+**Draft 0.1** · [Prior art and scope](docs/briefs/2026-12-25-semantic-api-prior-art.md) · [Cross-operation example](tests/test_rollup.py)
+
 Rules, a concept catalog and a linter for APIs whose responses explain their own numbers. The first slice covers RevPAR and its parts. All fixtures are synthetic.
 
 | File | Content |
@@ -52,6 +54,8 @@ uv run --locked pytest
 ```
 
 Each fault T1 to T9 has its own test. The test lints clean input, plants the fault, and requires that the planted fault is the only one reported.
+
+The catalog check also rejects invalid group parents, replacement across kinds and cycles in each relationship. Run `uv run --locked pytest tests/test_concept_links.py tests/test_rollup.py` for focused checks. The R1 comparison is a separate synthetic test. The CLI checks each example independently.
 
 ## What the linter accepts
 

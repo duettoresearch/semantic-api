@@ -2,6 +2,8 @@
 
 Date: 2026-12-23. **[V]** = I read the source or ran it. **[I]** = inference. Web sources were read on 2026-12-23; the date shown is the source's own.
 
+> **December 25 follow-up.** The [prior-art review](briefs/2026-12-25-semantic-api-prior-art.md) qualifies the initial assessment below. Existing formats already carry meaning with data. The narrower question is whether one specification requires the entire proposed contract for hotel metrics. The review found no basis for a priority claim.
+
 ## 1. Has a standard emerged?
 
 **No. HTTP shape (OpenAPI with JSON Schema) and agent interaction (MCP) have dominant specifications, but I found no standard or widely adopted convention by which an HTTP API binds its fields to definitions and a taxonomy that travel with the data. [I]**

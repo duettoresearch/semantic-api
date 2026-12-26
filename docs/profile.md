@@ -1,5 +1,7 @@
 # Semantic API profile 0.1
 
+**Draft for review.** This Duetto profile combines existing standards and local conformance rules. See the [prior-art review](briefs/2026-12-25-semantic-api-prior-art.md) for overlap and limits. An implementation should name its level, catalog version and tested operations. Passing the example linter alone does not establish a level.
+
 This document states the rules an API must follow so that a caller can read each number without other documents. The caller can be a web client, a script or an agent. The reasons and the research are in [assessment.md](assessment.md). The first catalog is [revpar.yaml](../catalog/revpar.yaml).
 
 "Must" marks a rule. An API conforms to a level when it meets that level and every level below it. **P2 is the floor.**
@@ -48,6 +50,20 @@ aggregation:
   onlyIf: {property: {currencyBasis: group_default}}
   neverTogether: {duetto: [[room_type_name, segment]]}
 ```
+
+### Identity and relationships
+
+Resolve IDs within the producer's catalog. The key under `concepts` is the ID. A label, a translated label or a shared spelling across two producers does not establish equivalence. Consumers must use the same ID for a measure across requests and responses within a catalog. Producers must document each operation's bindings. A dynamic query must bind each returned measure column to its concept ID, since a generic column name alone cannot do that.
+
+The following relationships have separate rules. These are local constraints on the vocabulary.
+
+| Relationship | Rule |
+|---|---|
+| `broader` | A measure must name a parent group. A group may name a parent group. Following parents must terminate at a root. |
+| `replacedBy` | A group may point to a successor group and a measure to a successor measure. Replacement must terminate. It does not authorize automatic substitution in historical results. |
+| `aggregation.numerator`, `aggregation.denominator` | Both must name measures. A calculation must never depend on itself, even indirectly through a different operand. |
+
+A consumer must never infer that siblings can be summed. For instance, group membership says nothing about whether two measures count the same room nights.
 
 ## 4. How a field binds to a concept
 
@@ -136,6 +152,14 @@ A plain number that becomes an object is a change of row shape. An existing API 
 5. Clients must ignore unknown fields, and must treat an unknown `state` as not usable.
 6. A ratio is aggregated from the sums of its parts, and is never averaged. Each part may be summed only over the dimensions it adds up across. For a total over any other dimension, query again without that grouping. Example: bookings capacity adds up across properties and nights, not across segments.
 7. A `sum` without a limit is unstated, and `not_defined` is undefined. Both mean: do not re-aggregate. Query again at the grain you need. Each part of a ratio must state its limit or be `not_defined`.
+
+### Reconciliation across operations (R1)
+
+An optional test for producers claiming that one operation summarizes another. Before comparing results, establish a common population, filter scope, source snapshot, as-of time, concept revisions, units and qualifiers. The detail rows must partition the requested period without overlap or gaps. Verify that both operands allow summing over the relevant dimension for the dataset. When evidence is missing, report that the comparison cannot be made. A mismatch between comparable results is a failure.
+
+For the [synthetic fixture](../tests/fixtures/openapi.yaml), use the matched bookings dataset and the same property on March 1 and 2, 2030. The test fixes these conditions externally. Sum revenue (9,000 + 1,000) and capacity (100 + 50). Check each sum against the summary before dividing and rounding the final result to cents. A summary returning 12,000 / 150 = 80 fails even though the division is correct. See [the executable example](../tests/test_rollup.py).
+
+R1 tests one agreed pair of operations. Generic support for proving that two arbitrary queries describe the same population remains open.
 
 ## 8. Settled and open
 

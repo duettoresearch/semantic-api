@@ -1,6 +1,7 @@
 """Checks on the catalog alone, and against the last released catalog (T7 to T9)."""
 
 from collections.abc import Iterator
+from graphlib import CycleError, TopologicalSorter
 
 from jsonschema import Draft202012Validator
 
@@ -127,12 +128,22 @@ def check_catalog(catalog: Node) -> list[str]:
     errs = []
     concepts = catalog["concepts"]
     labels: dict[str, str] = {}
+    # Direction matters within each relationship. Mixing graphs can invent a cycle.
+    graphs = {name: TopologicalSorter() for name in ("broader", "replacedBy", "ratio")}
     for cid, c in concepts.items():
         agg = c.get("aggregation", {})
         for link, target in (("broader", c.get("broader")), ("replacedBy", c.get("replacedBy")),
                              ("numerator", agg.get("numerator")), ("denominator", agg.get("denominator"))):
-            if target is not None and (target not in concepts or target == cid):
+            if target is None:
+                continue
+            if target not in concepts or target == cid:
                 errs.append(f"CATALOG: {cid}: {link} names {target}, which is not another concept")
+                continue
+            graphs[link if link in graphs else "ratio"].add(cid, target)
+            if link == "broader" and "unit" in concepts[target]:
+                errs.append(f"CATALOG: {cid}: broader must name a group, got {target}")
+            elif link == "replacedBy" and ("unit" in c) != ("unit" in concepts[target]):
+                errs.append(f"CATALOG: {cid}: replacedBy must preserve group or measure kind, got {target}")
             elif link in ("numerator", "denominator") and target and "unit" not in concepts[target]:
                 errs.append(f"CATALOG: {cid}: {link} {target} is a group, not a measure")
             elif link in ("numerator", "denominator") and target and concepts[target]["aggregation"] == {"kind": "sum"}:
@@ -146,6 +157,11 @@ def check_catalog(catalog: Node) -> list[str]:
         other = labels.setdefault(" ".join(c["label"].casefold().split()), cid)
         if other != cid:
             errs.append(f"CATALOG: {cid} and {other} share the label {c['label']!r}")
+    for relation, graph in graphs.items():
+        try:
+            graph.prepare()
+        except CycleError as exc:
+            errs.append(f"CATALOG: {relation} cycle: {' -> '.join(exc.args[1])}")
     return errs
 
 
