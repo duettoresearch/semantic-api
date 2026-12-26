@@ -1,8 +1,10 @@
-# semantic-api
+# Semantic API interoperability profile for AI applications
 
 **Draft 0.1** · [Prior art and scope](docs/briefs/2026-12-25-semantic-api-prior-art.md) · [Cross-operation example](tests/test_rollup.py)
 
-Rules, a concept catalog and a linter for APIs whose responses explain their own numbers. The first slice covers RevPAR and its parts. All fixtures are synthetic.
+Duetto’s profile gives agents, web clients and scripts a way to check whether two API operations mean the same thing by a metric. It combines OpenAPI 3.1 and JSON Schema with a concept catalog and executable conformance tests. The first example uses synthetic hotel revenue per available room (RevPAR).
+
+A summary can divide revenue by capacity correctly and still disagree with the daily results. [Run the reconciliation test](tests/test_rollup.py) to see how a client can catch that discrepancy. The [profile](docs/profile.md) specifies when the comparison is valid.
 
 | File | Content |
 |---|---|

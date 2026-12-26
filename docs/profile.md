@@ -1,8 +1,8 @@
-# Semantic API profile 0.1
+# Semantic API interoperability profile for AI applications · 0.1
 
 **Draft for review.** This Duetto profile combines existing standards and local conformance rules. See the [prior-art review](briefs/2026-12-25-semantic-api-prior-art.md) for overlap and limits. An implementation should name its level, catalog version and tested operations. Passing the example linter alone does not establish a level.
 
-This document states the rules an API must follow so that a caller can read each number without other documents. The caller can be a web client, a script or an agent. The reasons and the research are in [assessment.md](assessment.md). The first catalog is [revpar.yaml](../catalog/revpar.yaml).
+The goal is to let an agent, web client or script interpret a measure from the response and check it against other operations. The executable tests cover catalog relationships, contract examples and one cross-operation comparison. The same rules apply whether a client calls HTTP directly or uses an MCP adapter. The reasons and the research are in [assessment.md](assessment.md). The first catalog is [revpar.yaml](../catalog/revpar.yaml).
 
 "Must" marks a rule. An API conforms to a level when it meets that level and every level below it. **P2 is the floor.**
 
