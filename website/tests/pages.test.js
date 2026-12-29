@@ -11,6 +11,7 @@ test('each Markdown source produces one readable static HTML page', () => {
     assert.equal((output.match(/<h1[ >]/g) ?? []).length, 1, route);
     assert.ok(output.includes(page.html), route);
     assert.ok(!output.includes('/Users/'), route);
+    assert.doesNotMatch(output, /Private draft|noindex/i, route);
     assert.ok(!output.includes('<!-- for-owner -->'), route);
     for (const heading of page.headings) assert.ok(output.includes('id="' + heading.id + '"'));
   }

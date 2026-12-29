@@ -18,5 +18,5 @@
 </header>
 <main class="wrap" id="main">{@render children()}</main>
 <footer>
-  <div class="wrap bar"><span>Duetto · Semantic API</span><span>Private draft · 0.1</span></div>
+  <div class="wrap bar"><span>Duetto · Semantic API</span><span>Draft · 0.1</span></div>
 </footer>

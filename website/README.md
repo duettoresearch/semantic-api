@@ -1,6 +1,6 @@
 # Semantic API explainer
 
-This private site builds static HTML from the repository with SvelteKit, remark, GitHub-flavored Markdown and rehype. Use Node 24 or newer and pnpm 11 from this directory.
+This site builds static HTML from the repository with SvelteKit, remark, GitHub-flavored Markdown and rehype. Use Node 24 or newer and pnpm 11 from this directory.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -9,7 +9,7 @@ pnpm test
 pnpm preview
 ```
 
-Use `pnpm dev` for local development. Rebuild after changing the source documents. Serve the generated `build/` directory at the root of an authenticated internal host. The pages include internal research. The robots directive does not control access.
+Use `pnpm dev` for local development. Rebuild after changing the source documents. Serve the generated `build/` directory at the site root. Production is served at https://semantic-api.duetto.ai/.
 
 ## Editing
 
