@@ -17,6 +17,8 @@ export const repo = 'https://github.com/duettoresearch/semantic-api';
 const sources = [
   ['profile', 'Specification', 'docs/profile.md'],
   ['checks', 'Conformance tests', 'README.md'],
+  ['hotel-example', 'Hotel example', 'docs/example-rms.md'],
+  ['contributing', 'How to contribute', 'CONTRIBUTING.md'],
 ];
 for (const file of readdirSync('src/content').sort()) {
   if (!file.endsWith('.md')) continue;
@@ -28,7 +30,15 @@ for (const file of readdirSync('src/content').sort()) {
   if (!title) throw new Error('Missing H1: ' + path);
   sources.push([key, key === 'example' ? 'RevPAR example' : title, path]);
 }
-const order = ['how-it-works', 'example', 'profile', 'checks'];
+const order = [
+  'how-it-works',
+  'example',
+  'operations',
+  'profile',
+  'hotel-example',
+  'checks',
+  'contributing',
+];
 const rank = (key) => (order.includes(key) ? order.indexOf(key) : order.length);
 sources.sort(([a], [b]) => rank(a) - rank(b));
 export const pages = sources.map(([key, label, file]) => ({

@@ -43,7 +43,10 @@ dimensions:
   - event_name
   - event_category
 # The only dataset names that `aggregation` may use.
-datasets: [flagship, showcase, matched, duetto]
+datasets: [flagship, showcase, matched, compact]
+# The only count codes. Capacity is a property-and-night quantity, on every dataset.
+units:
+  room_night: {sumOverOnly: [property, night]}
 concepts:
   hotel.rooms_performance:
     revision: 1
@@ -60,7 +63,7 @@ concepts:
       up across depends on the dataset, as its aggregation states. Do not re-aggregate it
       on a dataset that is not listed. Add amounts of different properties only when
       the currency basis is group_default. Under property_local they must not be
-      added, and the API does not refuse such a query today. On the dataset duetto,
+      added, and the API does not refuse such a query today. On the dataset compact,
       never combine room type with segment or macro segment.
     broader: hotel.rooms_performance
     unit: {kind: money, currencyFrom: qualifiers.currency}
@@ -81,10 +84,10 @@ concepts:
         # Matched writes one channel name to both channel fields, and only the room type id.
         matched: [property, night, macro_segment, channel_display, channel_name, room_type_id,
                   booking_date, lead_time, day_use, event_name, event_category]
-        duetto: [property, night, macro_segment, segment, room_type_name]
+        compact: [property, night, macro_segment, segment, room_type_name]
       onlyIf: {property: {currencyBasis: group_default}}
       neverTogether:
-        duetto: [[room_type_name, segment], [room_type_name, macro_segment]]
+        compact: [[room_type_name, segment], [room_type_name, macro_segment]]
     qualifiers: &bookings_money
       currency: {code: iso_4217}
       currencyBasis: {values: [group_default, property_local], default: group_default}
@@ -155,12 +158,12 @@ concepts:
     qualifiers: *bookings_money
     source: pilot implementation, bookings view, revpar, capacity booked_nights
 
-  # Market: the property's own figures as reported to STR.
+  # Market: the property's own figures as reported to a market data provider.
   hotel.market.property_revenue:
     revision: 1
     label: Market property revenue
     definition: >-
-      The property's own accommodation revenue as reported to STR, for past stay
+      The property's own accommodation revenue as reported to a market data provider, for past stay
       dates. The source does not state whether it is net or gross. On the datasets
       flagship and showcase it adds up across nights and macro segments. On matched
       it adds up across nights only. Never add amounts of different properties. Do
@@ -181,7 +184,7 @@ concepts:
     revision: 1
     label: Market property capacity
     definition: >-
-      The property's own rooms available as reported to STR, once per past stay
+      The property's own rooms available as reported to a market data provider, once per past stay
       night. It adds up across properties and nights only, never across macro
       segments.
     broader: hotel.rooms_performance
@@ -194,11 +197,11 @@ concepts:
     label: Market RevPAR
     definition: >-
       The property's own revenue divided by its own capacity, both as reported to
-      STR, for past stay dates. The source does not state whether revenue is net
+      a market data provider, for past stay dates. The source does not state whether revenue is net
       or gross. Do not sum or average values across macro-segment groups. For a
       total across those groups, query again without the grouping.
     broader: hotel.rooms_performance
-    unit: {kind: money, currencyFrom: qualifiers.currency, per: str_reported_room_night}
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: provider_reported_room_night}
     aggregation:
       kind: ratio
       numerator: hotel.market.property_revenue
@@ -221,7 +224,7 @@ concepts:
     qualifiers: &adjusted_money
       currency: {code: iso_4217}
       currencyBasis: {values: [not_stated], default: not_stated}
-    source: pilot implementation, duetto view, revenue
+    source: pilot implementation, compact view, revenue
   hotel.adjusted.capacity:
     revision: 1
     label: Adjusted capacity
@@ -233,7 +236,7 @@ concepts:
     unit: {kind: count, code: room_night}
     aggregation: {kind: not_defined}
     qualifiers: {}
-    source: pilot implementation, duetto view, capacity
+    source: pilot implementation, compact view, capacity
   hotel.adjusted.revpar:
     revision: 1
     label: Adjusted-capacity RevPAR
@@ -249,4 +252,4 @@ concepts:
       numerator: hotel.booked_revenue
       denominator: hotel.adjusted.capacity
     qualifiers: *adjusted_money
-    source: pilot implementation, duetto view, revpar
+    source: pilot implementation, compact view, revpar

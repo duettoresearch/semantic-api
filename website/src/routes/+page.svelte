@@ -5,13 +5,16 @@
   let measure = $derived(data.demo[selected]);
   const descriptions = {
     'how-it-works': 'From an OpenAPI field to a business definition an agent can use.',
-    profile: 'How fields, definitions, units and missing values travel together.',
+    operations: 'Tell a simulation from a publication before you call.',
+    profile: 'The rules for numbers, missing values, changes and operations.',
+    'hotel-example': 'The rules at work in a hotel revenue management system.',
     checks: 'Run the linter and see which changes break a contract.',
+    contributing: 'Report a problem, or propose a rule or a concept.',
     example: 'Follow a hotel metric from daily values to a period total.',
   };
 </script>
 
-<svelte:head><title>Semantic API · Duetto</title></svelte:head>
+<svelte:head><title>Semantic API</title></svelte:head>
 <section class="hero">
   <div class="intro">
     <div class="eyebrow"><span class="dot"></span> Interoperability profile · Draft 0.1</div>

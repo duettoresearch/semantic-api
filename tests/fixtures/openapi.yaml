@@ -55,7 +55,7 @@ paths:
                         Ancillary revenue and cancellation fees are not included. What it adds up across depends on
                         the dataset, as its aggregation states. Do not re-aggregate it on a dataset that is not listed.
                         Add amounts of different properties only when the currency basis is group_default. Under property_local
-                        they must not be added, and the API does not refuse such a query today. On the dataset duetto,
+                        they must not be added, and the API does not refuse such a query today. On the dataset compact,
                         never combine room type with segment or macro segment.'
                       broader: hotel.rooms_performance
                       unit: {kind: money, currencyFrom: qualifiers.currency}
@@ -72,11 +72,11 @@ paths:
                             company, group, guest_country, loyalty_level]
                           matched: [property, night, macro_segment, channel_display, channel_name, room_type_id, booking_date,
                             lead_time, day_use, event_name, event_category]
-                          duetto: [property, night, macro_segment, segment, room_type_name]
+                          compact: [property, night, macro_segment, segment, room_type_name]
                         onlyIf:
                           property: {currencyBasis: group_default}
                         neverTogether:
-                          duetto:
+                          compact:
                           - [room_type_name, segment]
                           - [room_type_name, macro_segment]
                       href: /concepts/hotel.bookings.accommodation_revenue
@@ -157,14 +157,14 @@ paths:
                     hotel.market.revpar:
                       revision: 1
                       label: Market RevPAR
-                      definition: The property's own revenue divided by its own capacity, both as reported to STR, for past
+                      definition: The property's own revenue divided by its own capacity, both as reported to a market data provider, for past
                         stay dates. The source does not state whether revenue is net or gross. Do not sum or average values
                         across macro-segment groups. For a total across those groups, query again without the grouping.
                       broader: hotel.rooms_performance
                       unit:
                         kind: money
                         currencyFrom: qualifiers.currency
-                        per: str_reported_room_night
+                        per: provider_reported_room_night
                       aggregation:
                         kind: ratio
                         numerator: hotel.market.property_revenue
@@ -173,7 +173,7 @@ paths:
                     hotel.market.property_revenue:
                       revision: 1
                       label: Market property revenue
-                      definition: The property's own accommodation revenue as reported to STR, for past stay dates.
+                      definition: The property's own accommodation revenue as reported to a market data provider, for past stay dates.
                         The source does not state whether it is net or gross. On the datasets flagship and showcase
                         it adds up across nights and macro segments. On matched it adds up across nights only. Never
                         add amounts of different properties. Do not re-aggregate it on any other dataset.
@@ -189,7 +189,7 @@ paths:
                     hotel.market.property_capacity:
                       revision: 1
                       label: Market property capacity
-                      definition: The property's own rooms available as reported to STR, once per past stay night.
+                      definition: The property's own rooms available as reported to a market data provider, once per past stay night.
                         It adds up across properties and nights only, never across macro segments.
                       broader: hotel.rooms_performance
                       unit:

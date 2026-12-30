@@ -50,3 +50,8 @@ def load(path: Path) -> Node:
     if not isinstance(data, dict):
         raise InputError(f"{path}: expected a mapping, found {type(data).__name__}")
     return data
+
+
+def escape(name: str) -> str:
+    """One name as a part of a JSON pointer."""
+    return name.replace("~", "~0").replace("/", "~1")

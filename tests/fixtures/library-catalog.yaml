@@ -1,0 +1,171 @@
+# Catalog of a small, invented library that lends items. It has actions and no measures.
+version: 0.1.0
+actors: [member, staff]
+permissions: [loan.create, loan.read, loan.update, loan.admin, job.read]
+problems:
+  permission_denied: {type: "https://example.org/problems/permission-denied"}
+  state_conflict: {type: "https://example.org/problems/state-conflict"}
+  precondition_failed: {type: "https://example.org/problems/precondition-failed"}
+  precondition_required: {type: "https://example.org/problems/precondition-required"}
+  key_missing: {type: "https://example.org/problems/key-missing"}
+  key_in_progress: {type: "https://example.org/problems/key-in-progress"}
+  key_reused: {type: "https://example.org/problems/key-reused"}
+  item_unavailable: {type: "https://example.org/problems/item-unavailable", status: 409}
+  renewal_limit: {type: "https://example.org/problems/renewal-limit", status: 409}
+concepts:
+  library.loan:
+    revision: 1
+    label: Loan
+    definition: One copy of one item lent to one member.
+    states: [on_loan, returned]
+  library.job:
+    revision: 1
+    label: Job
+    definition: The progress of one accepted action.
+    states: [pending, effective, rejected, failed]
+
+  library.loan.borrow:
+    revision: 1
+    label: Borrow an item
+    definition: Lends one copy to a member and sets the due date.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: set
+      effect: create
+      actors: [member, staff]
+      permissions: [loan.create]
+      inputs: {item: {required: true}, member: {required: true}}
+      to: on_loan
+      result: {cardinality: one, concept: library.loan}
+      sideEffects: []
+      completion: immediate
+      repeat: additional_effect
+      errors: [item_unavailable]
+  library.loan.read:
+    revision: 1
+    label: Read a loan
+    definition: Returns one loan, open or returned.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: one
+      effect: read
+      actors: [member, staff]
+      permissions: [loan.read]
+      inputs: {}
+      result: {cardinality: one, concept: library.loan}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+  library.loan.correct:
+    revision: 1
+    label: Correct a loan
+    definition: Sets every field of an open loan that a person may set.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: one
+      effect: replace
+      actors: [member, staff]
+      permissions: [loan.update]
+      inputs: {due_date: {required: true}}
+      from: [on_loan]
+      result: {cardinality: one, concept: library.loan}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+  library.loan.erase:
+    revision: 1
+    label: Erase a loan
+    definition: Destroys the record of a loan. It cannot be undone.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: one
+      effect: erase
+      actors: [member, staff]
+      permissions: [loan.admin]
+      inputs: {}
+      erases: [library.loan]
+      result: {cardinality: none}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+  library.loan.renew:
+    revision: 1
+    label: Renew a loan
+    definition: Moves the due date of an open loan later.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: one
+      effect: modify
+      actors: [member, staff]
+      permissions: [loan.update]
+      inputs: {days: {required: false}}
+      from: [on_loan]
+      result: {cardinality: one, concept: library.loan}
+      sideEffects: []
+      completion: immediate
+      repeat: additional_effect
+      errors: [renewal_limit]
+  library.loan.return:
+    revision: 1
+    label: Return a loan
+    definition: Records that the copy is back.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: one
+      effect: transition
+      actors: [member, staff]
+      permissions: [loan.update]
+      inputs: {}
+      from: [on_loan]
+      to: returned
+      result: {cardinality: one, concept: library.loan}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+  library.loan.recall:
+    revision: 1
+    label: Recall a loan
+    definition: >-
+      Moves the due date of an open loan earlier and tells the member. It is
+      effective when the message is sent.
+    broader: library.loan
+    action:
+      target: library.loan
+      scope: one
+      effect: modify
+      actors: [member, staff]
+      permissions: [loan.update, job.read]
+      inputs: {}
+      from: [on_loan]
+      result: {cardinality: one, concept: library.loan}
+      sideEffects: [{kind: message_sent}]
+      completion: deferred
+      repeat: same_effect
+      errors: []
+  library.job.read:
+    revision: 1
+    label: Read a job
+    definition: Returns the progress of one accepted action.
+    broader: library.job
+    action:
+      target: library.job
+      scope: one
+      effect: read
+      actors: [member, staff]
+      permissions: [job.read]
+      inputs: {}
+      result: {cardinality: one, concept: library.job}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []

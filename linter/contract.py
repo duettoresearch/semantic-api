@@ -8,9 +8,11 @@ from jsonschema_path import SchemaPath
 from openapi_spec_validator.shortcuts import get_validator_cls
 
 from linter.accepted import DATA, METRIC, METRIC_FORM, OBJECTS
+from linter.action_rules import check_actions
+from linter.catalog import needs_measures
 from linter.examples import ITEM, ExampleChecks, Path, show, stray_values, target
-from linter.inputs import InputError, Node
-from linter.walk import Walk, escape
+from linter.inputs import InputError, Node, escape
+from linter.walk import Walk
 
 REF_KEYS = ("$ref", "$dynamicRef", "$recursiveRef")
 DATA_KEYWORDS = [k for k, kind in OBJECTS["schema"].items() if kind == DATA]
@@ -27,7 +29,7 @@ def check_contract(doc: Node, catalog: Node) -> list[str]:
         return [fault]
     if faults := schema_faults(walk.schemas):
         return faults
-    return ContractLinter(walk, catalog).run()
+    return ContractLinter(walk, catalog).run() + check_actions(doc, catalog)
 
 
 def refuse_refs(node: Any, where: str = "#") -> None:
@@ -88,6 +90,7 @@ class ContractLinter:
 
     def __init__(self, walk: Walk, catalog: Node) -> None:
         self.walk = walk
+        self.catalog = catalog
         self.concepts: Node = catalog["concepts"]
         self.errs: list[str] = []
         self.examples = ExampleChecks(walk.doc, catalog, self.errs)
@@ -104,7 +107,7 @@ class ContractLinter:
             else:
                 named = [ex.get("value") for ex in body.media.get("examples", {}).values()]
                 self.check_data(body.label, [body.media.get("example"), *named])
-        if not sent:
+        if not sent and needs_measures(self.catalog):
             self.errs.append("CONTRACT: no response carries a MetricValue, so there is nothing to check")
         return list(dict.fromkeys(self.errs))
 
@@ -153,7 +156,8 @@ class ContractLinter:
         elif not isinstance(cid, str) or cid not in self.concepts:
             self.errs.append(f"T6 unbound measure: {where} names {cid!r}, which is not in the catalog")
         elif is_metric and "unit" not in self.concepts[cid]:
-            self.errs.append(f"T6 unbound measure: {where} names {cid}, which is a group, not a measure")
+            self.errs.append(f"T6 unbound measure: {where} names {cid}, which is {'an action' if 'action' in self.concepts[cid] else 'a group'}, "
+                             "not a measure")
         elif not is_metric and "unit" in self.concepts[cid]:
             self.errs.append(f"CONTRACT: {where} binds the measure {cid} to a field that is not a direct "
                              f"$ref to MetricValue, so its state cannot be checked")

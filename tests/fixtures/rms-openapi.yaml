@@ -1,0 +1,456 @@
+# Clean contract of a hotel revenue management system (RMS). It binds every action of catalog/rms.yaml.
+# All data is synthetic. A response holds no plain number but a revision, because a measure needs its concept
+# and its state. The prices and forecast values here are inputs.
+openapi: 3.1.2
+info:
+  title: RMS actions API (synthetic example)
+  version: 0.1.0
+security:
+  - bearer: []
+paths:
+  /rate-recommendations/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    get:
+      operationId: getRateRecommendation
+      summary: Read a recommendation, with what this caller may do now
+      x-action: {id: hotel.pricing.rate_recommendation.read, target: id}
+      responses:
+        "200":
+          description: One recommendation
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RateRecommendationNow"}
+              example:
+                id: rec-17
+                state: proposed
+                roomType: double
+                stayDate: "2030-03-08"
+                revision: 4
+                availableActions:
+                  - {action: hotel.pricing.rate_recommendation.simulate, available: true, href: "/rate-recommendations/rec-17:simulate"}
+                  - {action: hotel.pricing.rate_recommendation.publish, available: true, href: "/rate-recommendations/rec-17:publish"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    head:
+      operationId: headRateRecommendation
+      summary: Status and headers of the GET
+      x-action: {id: hotel.pricing.rate_recommendation.read, target: id}
+      responses:
+        "200": {description: The recommendation exists}
+        "403": {description: No permission}
+    options:
+      operationId: optionsRateRecommendation
+      summary: Methods of this URI
+      x-action: {protocol: options}
+      security: []
+      responses:
+        "204": {description: The methods are in the header Allow}
+  # The next two calls send the same inputs. Only the action tells them apart.
+  /rate-recommendations/{id}:simulate:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    post:
+      operationId: simulateRate
+      summary: Check what publishing a rate would do, and keep nothing
+      x-action:
+        id: hotel.pricing.rate_recommendation.simulate
+        target: id
+        inputs: {rate: {in: body, name: rate}, revision: {in: body, name: revision}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RateChoice"}
+            example: {rate: 180, revision: 4}
+      responses:
+        "200":
+          description: Whether the rate is within the limits of this hotel
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RateCheck"}
+              example: {withinLimits: true}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/StaleRevision"}
+  /rate-recommendations/{id}:publish:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    post:
+      operationId: publishRate
+      summary: Publish a rate in the reservation system
+      x-action:
+        id: hotel.pricing.rate_recommendation.publish
+        target: id
+        inputs: {rate: {in: body, name: rate}, revision: {in: body, name: revision}}
+        idempotencyKey: required
+        monitor: getJob
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RateChoice"}
+            example: {rate: 180, revision: 4}
+      responses:
+        "202":
+          description: Accepted. The job tells when it is effective
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Accepted"}
+              example: {status: accepted, monitor: /jobs/job-42}
+        "400": {$ref: "#/components/responses/KeyMissing"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/PublishConflict"}
+        "422": {$ref: "#/components/responses/KeyReused"}
+  /jobs/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    get:
+      operationId: getJob
+      summary: Read the progress of an accepted action
+      x-action: {id: hotel.system.job.read, target: id}
+      responses:
+        "200":
+          description: Accepted is not effective. The status tells which
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+              example: {status: effective, effectiveAt: "2030-03-08T09:15:00Z"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /forecasts/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    get:
+      operationId: getForecast
+      summary: Read a forecast, with what this caller may do now
+      x-action: {id: hotel.demand.forecast.read, target: id}
+      responses:
+        "200":
+          description: One forecast
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ForecastNow"}
+              example:   # a published forecast, for a caller without forecast.erase
+                id: fc-2030-03
+                state: published
+                revision: 3
+                month: "2030-03"
+                note: March
+                availableActions:
+                  - {action: hotel.demand.forecast.replace, available: false, reason: state}
+                  - {action: hotel.demand.forecast.annotate, available: true, href: /forecasts/fc-2030-03}
+                  - {action: hotel.demand.forecast.publish, available: false, reason: state}
+                  - {action: hotel.demand.forecast.withdraw, available: true, href: /forecasts/fc-2030-03/publication}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    put:
+      operationId: replaceForecast
+      summary: Set all values of a draft forecast
+      x-action:
+        id: hotel.demand.forecast.replace
+        target: id
+        inputs: {values: {in: body, name: values}}
+        ifMatch: required
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ForecastValues"}
+            example: {values: [120, 95, 101]}
+      responses:
+        "200":
+          description: The new draft
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Forecast"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/StateConflict"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "428": {$ref: "#/components/responses/PreconditionRequired"}
+    patch:
+      operationId: annotateForecast
+      summary: Change the note of a forecast
+      x-action:
+        id: hotel.demand.forecast.annotate
+        target: id
+        inputs: {note: {in: body, name: note}}
+        ifMatch: required
+      parameters:
+        - {$ref: "#/components/parameters/IfMatch"}
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: {$ref: "#/components/schemas/ForecastNote"}
+            example: {note: Checked with the sales team}
+      responses:
+        "200":
+          description: The forecast with its new note
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Forecast"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "412": {$ref: "#/components/responses/PreconditionFailed"}
+        "428": {$ref: "#/components/responses/PreconditionRequired"}
+  /forecasts/{id}:publish:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    post:
+      operationId: publishForecast
+      summary: Publish a draft forecast
+      x-action:
+        id: hotel.demand.forecast.publish
+        target: id
+        inputs: {revision: {in: body, name: revision}}
+        idempotencyKey: required
+        monitor: getJob
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ForecastRevision"}
+            example: {revision: 3}
+      responses:
+        "202":
+          description: Accepted. The job tells when it is effective
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Accepted"}
+              example: {status: accepted, monitor: /jobs/job-42}
+        "400": {$ref: "#/components/responses/KeyMissing"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/PublishConflict"}
+        "422": {$ref: "#/components/responses/KeyReused"}
+  # The next two DELETE calls differ in what they destroy: the first nothing, the second the history.
+  /forecasts/{id}/publication:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    delete:
+      operationId: withdrawForecast
+      summary: Take a published forecast out of use
+      x-action: {id: hotel.demand.forecast.withdraw, target: id}
+      responses:
+        "204": {description: Withdrawn. The forecast and its history stay readable}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/StateConflict"}
+  /forecasts/{id}/history:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    get:
+      operationId: getForecastHistory
+      summary: Read the earlier versions of a forecast
+      x-action: {id: hotel.demand.forecast.read_history, target: id}
+      responses:
+        "200":
+          description: The earlier versions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ForecastHistory"}
+              example: {versions: [{revision: 1, savedAt: "2030-02-20T08:00:00Z"}]}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    delete:
+      operationId: eraseForecastHistory
+      summary: Destroy the earlier versions of a forecast
+      x-action: {id: hotel.demand.forecast.erase_history, target: id}
+      responses:
+        "204": {description: The history is destroyed. The forecast stays}
+        "403": {$ref: "#/components/responses/Forbidden"}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string}}
+    IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+    IfMatch: {name: If-Match, in: header, required: true, schema: {type: string}}
+  responses:
+    Forbidden:
+      description: The caller has no permission
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/permission-denied"]}
+    KeyMissing:
+      description: Idempotency-Key is missing
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/key-missing"]}
+    KeyReused:
+      description: The key belongs to another payload
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/key-reused"]}
+    StateConflict:
+      description: The state does not allow the call
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/state-conflict"]}
+    StaleRevision:
+      description: The recommendation has a newer revision
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/stale-revision"]}
+    PublishConflict:
+      description: Wrong state, an old revision, or the first call with this key still runs
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type:
+                type: string
+                enum:
+                  - https://example.org/problems/stale-revision
+                  - https://example.org/problems/state-conflict
+                  - https://example.org/problems/key-in-progress
+    PreconditionFailed:
+      description: The forecast has changed since it was read
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/precondition-failed"]}
+    PreconditionRequired:
+      description: If-Match is missing
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/precondition-required"]}
+  schemas:
+    RateRecommendation:
+      type: object
+      required: [id, state, roomType, stayDate, revision]
+      properties:
+        id: {type: string}
+        state: {type: string, enum: [proposed, published]}
+        roomType: {type: string}
+        stayDate: {type: string, format: date}
+        revision: {type: integer, minimum: 1}
+    RateRecommendationNow:
+      type: object
+      required: [availableActions]
+      allOf:
+        - {$ref: "#/components/schemas/RateRecommendation"}
+      properties:
+        availableActions:
+          type: array
+          items:
+            type: object
+            required: [action, available]
+            properties:
+              action:
+                type: string
+                enum:
+                  - hotel.pricing.rate_recommendation.simulate
+                  - hotel.pricing.rate_recommendation.publish
+              available: {type: boolean}
+              reason: {type: string, enum: [state, unspecified]}
+              href: {type: string, format: uri-reference}
+    RateChoice:
+      type: object
+      required: [rate, revision]
+      properties:
+        rate: {type: number, minimum: 0}
+        revision: {type: integer, minimum: 1, description: The revision that the caller read}
+    RateCheck:
+      type: object
+      required: [withinLimits]
+      properties:
+        withinLimits: {type: boolean}
+    Forecast:
+      type: object
+      required: [id, state, revision, month]
+      properties:
+        id: {type: string}
+        state: {type: string, enum: [draft, published, withdrawn]}
+        revision: {type: integer, minimum: 1}
+        month: {type: string}
+        note: {type: string}
+    ForecastNow:
+      type: object
+      required: [availableActions]
+      allOf:
+        - {$ref: "#/components/schemas/Forecast"}
+      properties:
+        availableActions:
+          type: array
+          items:
+            type: object
+            required: [action, available]
+            properties:
+              action:
+                type: string
+                enum:
+                  - hotel.demand.forecast.replace
+                  - hotel.demand.forecast.annotate
+                  - hotel.demand.forecast.publish
+                  - hotel.demand.forecast.withdraw
+                  - hotel.demand.forecast.erase_history
+              available: {type: boolean}
+              reason: {type: string, enum: [state, unspecified]}
+              href: {type: string, format: uri-reference}
+    ForecastValues:
+      type: object
+      required: [values]
+      properties:
+        values: {type: array, items: {type: number}}
+    ForecastNote:
+      type: object
+      properties:
+        note: {type: string}
+    ForecastRevision:
+      type: object
+      required: [revision]
+      properties:
+        revision: {type: integer, minimum: 1}
+    ForecastHistory:
+      type: object
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          items:
+            type: object
+            properties:
+              revision: {type: integer}
+              savedAt: {type: string, format: date-time}
+    Accepted:
+      type: object
+      required: [status, monitor]
+      properties:
+        status: {type: string, enum: [accepted]}
+        monitor: {type: string, format: uri-reference}
+    Job:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [pending, effective, rejected, failed]}
+        effectiveAt: {type: string, format: date-time}
+        problem: {type: object, properties: {type: {type: string}}}
