@@ -1,0 +1,252 @@
+# Concept catalog for RevPAR and its parts. Rules: docs/profile.md.
+# Unreleased draft: ids become permanent at the first release.
+# `source` names the part of the pilot implementation that a definition comes from.
+#
+# Settled for the pilot implementation:
+#   - Capacity over all nights and over nights with bookings only are different ids.
+#   - The ratio over nights with bookings is labelled RevPAR, and its label names the
+#     difference. "Booked nights" is avoided: it could mean sold room nights, as in ADR.
+#   - Bookings and market capacity add up across properties and nights only
+#     (`sumOver`). How adjusted capacity adds up is not defined.
+#   - What revenue adds up across, per dataset. Evidence: the pilot implementation.
+#     Tying property to group_default on matched too is stricter than the evidence.
+# Not stated in the source, so not guessed here:
+#   - market and adjusted: whether revenue is net or gross.
+#   - adjusted: the currency, its basis, and how capacity is adjusted.
+version: 0.1.0
+# The only dimension names that `aggregation` may use.
+dimensions:
+  - property
+  - night
+  - macro_segment
+  - segment
+  - pms_segment
+  - rate_plan
+  - pricing_classification
+  - channel_display  # curated channel name
+  - channel_name  # raw channel code
+  - channel_type
+  - room_type_name
+  - room_type_id
+  - room_type_group
+  - booking_date  # on matched, the date of the last update
+  - arrival_date
+  - lead_time
+  - length_of_stay
+  - reservation_id
+  - status
+  - day_use
+  - company
+  - group
+  - guest_country
+  - loyalty_level
+  - event_name
+  - event_category
+# The only dataset names that `aggregation` may use.
+datasets: [flagship, showcase, matched, duetto]
+concepts:
+  hotel.rooms_performance:
+    revision: 1
+    label: Rooms performance
+    definition: Group of measures of how well a hotel sells its rooms. It is not a measure.
+
+  # Bookings: reservations on the books, physical capacity.
+  hotel.bookings.accommodation_revenue:
+    revision: 1
+    label: Bookings accommodation revenue
+    definition: >-
+      Room revenue of reservations on the books at the as-of date, for the stay
+      dates. Ancillary revenue and cancellation fees are not included. What it adds
+      up across depends on the dataset, as its aggregation states. Do not re-aggregate it
+      on a dataset that is not listed. Add amounts of different properties only when
+      the currency basis is group_default. Under property_local they must not be
+      added, and the API does not refuse such a query today. On the dataset duetto,
+      never combine room type with segment or macro segment.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency}
+    aggregation:
+      kind: sum
+      sumOverByDataset:
+        flagship: [property, night, macro_segment, segment, pms_segment, rate_plan,
+                   pricing_classification, channel_display, channel_name, channel_type,
+                   room_type_name, room_type_id, room_type_group, booking_date, arrival_date,
+                   lead_time, length_of_stay, reservation_id, status, day_use, company, group,
+                   guest_country, loyalty_level, event_name, event_category]
+        # Without the event dimensions: two events on one day count revenue twice.
+        showcase: [property, night, macro_segment, segment, pms_segment, rate_plan,
+                   pricing_classification, channel_display, channel_name, channel_type,
+                   room_type_name, room_type_id, room_type_group, booking_date, arrival_date,
+                   lead_time, length_of_stay, reservation_id, status, day_use, company, group,
+                   guest_country, loyalty_level]
+        # Matched writes one channel name to both channel fields, and only the room type id.
+        matched: [property, night, macro_segment, channel_display, channel_name, room_type_id,
+                  booking_date, lead_time, day_use, event_name, event_category]
+        duetto: [property, night, macro_segment, segment, room_type_name]
+      onlyIf: {property: {currencyBasis: group_default}}
+      neverTogether:
+        duetto: [[room_type_name, segment], [room_type_name, macro_segment]]
+    qualifiers: &bookings_money
+      currency: {code: iso_4217}
+      currencyBasis: {values: [group_default, property_local], default: group_default}
+      revenueBasis: {values: [net, gross], default: net}
+    source: pilot implementation, bookings view, accommodation_revenue
+  hotel.bookings.capacity_all_nights:
+    revision: 1
+    label: Physical capacity, all nights
+    definition: >-
+      Physical rooms, summed once per property and night over every night in the
+      period, with or without bookings.
+      It adds up across properties and nights only, never across booking attributes
+      such as segment, channel or room type.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum, sumOver: [property, night]}
+    qualifiers: {}
+    source: pilot implementation, model definitions, capacity all_nights
+  hotel.bookings.capacity_nights_with_bookings:
+    revision: 1
+    label: Physical capacity, nights with bookings only
+    definition: >-
+      Physical rooms, summed once per property and night over only the nights that
+      have a booking row in the queried group. Nights with no booking row in the
+      group are left out.
+      It adds up across properties and nights only, never across booking attributes
+      such as segment, channel or room type.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum, sumOver: [property, night]}
+    qualifiers: {}
+    source: pilot implementation, model definitions, capacity booked_nights
+  hotel.bookings.revpar:
+    revision: 1
+    label: Bookings RevPAR
+    definition: >-
+      Accommodation revenue on the books at the as-of date, divided by physical
+      room capacity over every night in the period.
+      Do not sum or average values across booking-attribute groups such as segment,
+      channel or room type. For a total across those groups, query again without the
+      grouping.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night}
+    aggregation:
+      kind: ratio
+      numerator: hotel.bookings.accommodation_revenue
+      denominator: hotel.bookings.capacity_all_nights
+    qualifiers: *bookings_money
+    source: pilot implementation, bookings view, revpar, capacity all_nights
+  hotel.bookings.revpar_nights_with_bookings:
+    revision: 1
+    label: RevPAR (nights with bookings only)
+    definition: >-
+      Accommodation revenue on the books at the as-of date, divided by physical
+      room capacity over only the nights that have a booking row in the queried
+      group. Nights with no booking row in the group are left out of the capacity,
+      so the value can be higher than RevPAR over all nights and can change with
+      the grouping.
+      Do not sum or average values across booking-attribute groups such as segment,
+      channel or room type. For a total across those groups, query again without the
+      grouping.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: physical_room_night_with_bookings}
+    aggregation:
+      kind: ratio
+      numerator: hotel.bookings.accommodation_revenue
+      denominator: hotel.bookings.capacity_nights_with_bookings
+    qualifiers: *bookings_money
+    source: pilot implementation, bookings view, revpar, capacity booked_nights
+
+  # Market: the property's own figures as reported to STR.
+  hotel.market.property_revenue:
+    revision: 1
+    label: Market property revenue
+    definition: >-
+      The property's own accommodation revenue as reported to STR, for past stay
+      dates. The source does not state whether it is net or gross. On the datasets
+      flagship and showcase it adds up across nights and macro segments. On matched
+      it adds up across nights only. Never add amounts of different properties. Do
+      not re-aggregate it on any other dataset.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency}
+    aggregation:
+      kind: sum
+      sumOverByDataset:
+        flagship: [night, macro_segment]
+        showcase: [night, macro_segment]
+        matched: [night]
+    qualifiers: &market_money
+      currency: {code: iso_4217}
+      currencyBasis: {values: [property_local], default: property_local}
+    source: pilot implementation, market view, property_revenue
+  hotel.market.property_capacity:
+    revision: 1
+    label: Market property capacity
+    definition: >-
+      The property's own rooms available as reported to STR, once per past stay
+      night. It adds up across properties and nights only, never across macro
+      segments.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: sum, sumOver: [property, night]}
+    qualifiers: {}
+    source: pilot implementation, market view, property_capacity
+  hotel.market.revpar:
+    revision: 1
+    label: Market RevPAR
+    definition: >-
+      The property's own revenue divided by its own capacity, both as reported to
+      STR, for past stay dates. The source does not state whether revenue is net
+      or gross. Do not sum or average values across macro-segment groups. For a
+      total across those groups, query again without the grouping.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: str_reported_room_night}
+    aggregation:
+      kind: ratio
+      numerator: hotel.market.property_revenue
+      denominator: hotel.market.property_capacity
+    qualifiers: *market_money
+    source: pilot implementation, market view, revpar
+
+  # Booked revenue over adjusted capacity: amounts are withheld in the pilot.
+  hotel.booked_revenue:
+    revision: 1
+    label: Booked revenue
+    definition: >-
+      Room revenue on the books. Amounts are withheld because their currency is
+      unproven. The source does not state the currency basis, or whether revenue is
+      net or gross. It adds up across nights within one hotel only. Never add amounts
+      of different properties.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency}
+    aggregation: {kind: sum, sumOver: [night]}
+    qualifiers: &adjusted_money
+      currency: {code: iso_4217}
+      currencyBasis: {values: [not_stated], default: not_stated}
+    source: pilot implementation, duetto view, revenue
+  hotel.adjusted.capacity:
+    revision: 1
+    label: Adjusted capacity
+    definition: >-
+      Adjusted room capacity, summed over nights. The source does not state how
+      capacity is adjusted. How it adds up is not defined: do not re-aggregate it.
+      Query again at the grain you need.
+    broader: hotel.rooms_performance
+    unit: {kind: count, code: room_night}
+    aggregation: {kind: not_defined}
+    qualifiers: {}
+    source: pilot implementation, duetto view, capacity
+  hotel.adjusted.revpar:
+    revision: 1
+    label: Adjusted-capacity RevPAR
+    definition: >-
+      Booked revenue divided by adjusted capacity. The source does not state how
+      capacity is adjusted, the currency, its basis, or whether revenue is net or
+      gross. Amounts are withheld. How its capacity adds up is not defined: do not
+      re-aggregate values. Query again at the grain you need.
+    broader: hotel.rooms_performance
+    unit: {kind: money, currencyFrom: qualifiers.currency, per: adjusted_room_night}
+    aggregation:
+      kind: ratio
+      numerator: hotel.booked_revenue
+      denominator: hotel.adjusted.capacity
+    qualifiers: *adjusted_money
+    source: pilot implementation, duetto view, revpar
