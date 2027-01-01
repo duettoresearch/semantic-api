@@ -5,7 +5,9 @@ from graphlib import CycleError, TopologicalSorter
 
 from jsonschema import Draft202012Validator
 
+from linter.actions import CONCEPT_KEYS, TOP_KEYS, action_faults, changed_action, concepts_with, kind_of
 from linter.inputs import Node
+from linter.units import UNITS_SCHEMA, loosened_units, unit_faults, unit_limits
 
 IDENTITY = ("unit", "aggregation", "qualifiers")  # a change to these needs a new id
 MEASURE_KEYS = ["broader", "unit", "aggregation", "qualifiers", "source"]
@@ -18,6 +20,7 @@ CATALOG_SCHEMA: Node = {
         "version": {"type": "string", "pattern": r"^\d+\.\d+\.\d+$"},
         "dimensions": {"type": "array", "items": {"$ref": "#/$defs/name"}, "minItems": 1, "uniqueItems": True},
         "datasets": {"$ref": "#/$defs/names"},
+        "units": UNITS_SCHEMA,
         "concepts": {
             "type": "object",
             "minProperties": 1,
@@ -75,15 +78,27 @@ CATALOG_SCHEMA: Node = {
             },
             # A concept with any measure attribute needs all of them; a group has none.
             "dependentRequired": {k: MEASURE_KEYS for k in IDENTITY},
-            # Capacity is a property-and-night quantity, on every dataset.
-            "if": {"required": ["unit"], "properties": {"unit": {"required": ["code"], "properties": {
-                "code": {"const": "room_night"}}}}},
-            "then": {"properties": {"aggregation": {
-                "propertyNames": {"enum": ["kind", "sumOver", "numerator", "denominator"]},
-                "properties": {"sumOver": {"items": {"enum": ["property", "night"]}}}}}},
         }
     },
 }
+
+
+def needs_measures(catalog: Node) -> bool:
+    """A catalog that has actions and no measure needs no dimensions, no datasets and no MetricValue."""
+    return not concepts_with(catalog, "action") or any(concepts_with(catalog, k) for k in IDENTITY)
+
+
+def catalog_schema(catalog: Node) -> Node:
+    """The schema for this catalog: with its limits on units, and with the keys for actions if it has any."""
+    schema, concept = CATALOG_SCHEMA, CATALOG_SCHEMA["$defs"]["concept"]
+    if limits := unit_limits(catalog):
+        concept = concept | {"allOf": limits}
+    if concepts_with(catalog, "action"):
+        concept = concept | {"properties": concept["properties"] | CONCEPT_KEYS}
+        schema = schema | {"properties": schema["properties"] | TOP_KEYS}
+    if not needs_measures(catalog):
+        schema = schema | {"required": ["version", "concepts"]}
+    return schema | {"$defs": schema["$defs"] | {"concept": concept}}
 
 
 def check_shape(catalog: Node, *, released: bool = False) -> list[str]:
@@ -91,15 +106,16 @@ def check_shape(catalog: Node, *, released: bool = False) -> list[str]:
 
     A released catalog may be older than the list of datasets, so only there the list may be absent.
     """
-    errs = [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(CATALOG_SCHEMA).iter_errors(catalog)]
-    if "datasets" not in catalog and not released:
+    schema = catalog_schema(catalog)
+    errs = [f"CATALOG: {e.json_path}: {e.message}" for e in Draft202012Validator(schema).iter_errors(catalog)]
+    if "datasets" not in catalog and not released and needs_measures(catalog):
         errs.append("CATALOG: $: 'datasets' is a required property")
     if errs:
         return errs
-    names = set(catalog["dimensions"])
+    names = set(catalog.get("dimensions", []))
     datasets = set(catalog["datasets"]) if "datasets" in catalog else None
     return [f"CATALOG: {cid}: aggregation: {fault}" for cid, c in catalog["concepts"].items()
-            for fault in sum_limit_faults(c, names, datasets)]
+            for fault in sum_limit_faults(c, names, datasets)] + [*unit_faults(catalog)]
 
 
 def sum_limit_faults(concept: Node, names: set[str], datasets: set[str] | None) -> Iterator[str]:
@@ -140,12 +156,12 @@ def check_catalog(catalog: Node) -> list[str]:
                 errs.append(f"CATALOG: {cid}: {link} names {target}, which is not another concept")
                 continue
             graphs[link if link in graphs else "ratio"].add(cid, target)
-            if link == "broader" and "unit" in concepts[target]:
+            if link == "broader" and kind_of(concepts[target]) != "group":
                 errs.append(f"CATALOG: {cid}: broader must name a group, got {target}")
-            elif link == "replacedBy" and ("unit" in c) != ("unit" in concepts[target]):
+            elif link == "replacedBy" and kind_of(c) != kind_of(concepts[target]):
                 errs.append(f"CATALOG: {cid}: replacedBy must preserve group or measure kind, got {target}")
             elif link in ("numerator", "denominator") and target and "unit" not in concepts[target]:
-                errs.append(f"CATALOG: {cid}: {link} {target} is a group, not a measure")
+                errs.append(f"CATALOG: {cid}: {link} {target} is a {kind_of(concepts[target])}, not a measure")
             elif link in ("numerator", "denominator") and target and concepts[target]["aggregation"] == {"kind": "sum"}:
                 errs.append(f"CATALOG: {cid}: {link} {target} does not state what it adds up across; "
                             f"give it sumOver, sumOverByDataset or the kind not_defined")
@@ -162,7 +178,7 @@ def check_catalog(catalog: Node) -> list[str]:
             graph.prepare()
         except CycleError as exc:
             errs.append(f"CATALOG: {relation} cycle: {' -> '.join(exc.args[1])}")
-    return errs
+    return errs + [*action_faults(catalog)]
 
 
 def check_compat(new: Node, old: Node) -> list[str]:
@@ -175,7 +191,10 @@ def check_compat(new: Node, old: Node) -> list[str]:
             continue
         changed = [k for k in IDENTITY if o.get(k) != n.get(k)]
         errs += [f"T8 meaning changed under the same id: {cid} changed {k}; mint a new id" for k in changed]
-        reworded = sorted(k for k in (o.keys() | n.keys()) - {"revision", *IDENTITY} if o.get(k) != n.get(k))
+        acts = changed_action(n, o)
+        errs += [f"A26 action changed under the same id: {cid} changed {k}; mint a new id" for k in acts]
+        reported = {"revision", *IDENTITY} | ({"action"} if acts else set())
+        reworded = sorted(k for k in (o.keys() | n.keys()) - reported if o.get(k) != n.get(k))
         if n["revision"] < o["revision"] or (reworded and n["revision"] == o["revision"]):
             errs.append(f"T9 changed without a new revision: {cid} {', '.join(reworded) or 'revision went down'}")
-    return errs
+    return errs + [*loosened_units(new, old)]

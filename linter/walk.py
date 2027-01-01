@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from linter.accepted import (
+    BINDING,
     BODY_DATA,
     DATA,
     DIALECTS,
@@ -17,7 +18,8 @@ from linter.accepted import (
     REFERENCE,
     SCALAR,
 )
-from linter.inputs import InputError, Node
+from linter.binding import binding_refusals
+from linter.inputs import InputError, Node, escape
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,8 @@ class Walk:
     def visit(self, kind: str, node: Any, at: str, place: Place) -> None:
         if kind in LEAVES:
             self.leaf(kind, node, at)
+        elif kind == BINDING:
+            self.refused += [f"A2 {line}" for line in binding_refusals(node, at, place.outbound)]
         elif kind == "schema or boolean":
             if not isinstance(node, bool):
                 self.visit("schema", node, at, place)
@@ -187,8 +191,3 @@ class Walk:
         elif isinstance(target.get("content"), dict):
             self.used.add(ref)
             self.bodies += [Body(place.label, m, place.sent) for m in target["content"].values() if isinstance(m, dict)]
-
-
-def escape(name: str) -> str:
-    """One name as a part of a JSON pointer."""
-    return name.replace("~", "~0").replace("/", "~1")

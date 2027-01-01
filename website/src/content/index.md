@@ -1,5 +1,5 @@
-# An API that explains its numbers.
+# Know what a number means and what a call does.
 
-Two hotel reports can give different figures for revenue per available room (RevPAR). A semantic API tells you which nights counted, how the number was calculated and whether you can combine it with another result.
+The caller of an API cannot tell from the contract. Two fields can share a name and count different things. One POST simulates a price, another publishes it. Semantic API is a set of rules that puts this meaning in the contract and the responses. It is a draft, open for review. Duetto sponsors it as a public initiative.
 
-[How it works](how-it-works.md) [Try the example](./example.md)
+[Start here](how-it-works.md) [Try the example](./example.md) [Take part](../../../CONTRIBUTING.md)

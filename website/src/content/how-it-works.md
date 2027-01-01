@@ -2,7 +2,7 @@
 
 Ask an agent for revenue per available room. It finds two fields called `revpar`. Both are numbers, both are in dollars, and both come from the same hotel. How does it know which one to use?
 
-The question a client needs to answer is **what did the producer count?** A semantic API makes that answer part of the contract.
+The question a client needs to answer is **what did the producer count?** A semantic API makes that answer part of the contract. This page is about numbers. [What a call does](operations.md) is about operations.
 
 ## Give the calculation an identity
 

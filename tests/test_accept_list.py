@@ -123,7 +123,7 @@ def test_misspelled_dataset_name_in_never_together(tmp_path: Path, baseline: lis
 
 @pytest.mark.parametrize("baseline", [["--unreleased"], ["--released", CATALOG]])
 @pytest.mark.parametrize(("datasets", "message"), [
-    (None, "'datasets' is a required property"), ([], "$.datasets"), (["duetto", "duetto"], "$.datasets")])
+    (None, "'datasets' is a required property"), ([], "$.datasets"), (["compact", "compact"], "$.datasets")])
 def test_the_dataset_list_is_required(tmp_path: Path, baseline: list[object], datasets: Any, message: str) -> None:
     def plant(_: Node, k: Node) -> None:
         k.pop("datasets")

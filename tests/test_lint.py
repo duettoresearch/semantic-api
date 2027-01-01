@@ -506,13 +506,13 @@ def test_revenue_states_how_it_adds_up() -> None:
     concepts = load(CATALOG)["concepts"]
     bookings = concepts[BOOKINGS_REVENUE]["aggregation"]
     lists = {k: set(v) for k, v in bookings["sumOverByDataset"].items()}
-    assert lists.keys() == {"flagship", "showcase", "matched", "duetto"}
+    assert lists.keys() == {"flagship", "showcase", "matched", "compact"}
     assert lists["flagship"] - lists["showcase"] == {"event_name", "event_category"}
     assert lists["showcase"] < lists["flagship"]
     assert not lists["matched"] & {"segment", "rate_plan", "company", "channel_type"}
-    assert lists["duetto"] == {"property", "night", "macro_segment", "segment", "room_type_name"}
+    assert lists["compact"] == {"property", "night", "macro_segment", "segment", "room_type_name"}
     assert bookings["onlyIf"] == {"property": {"currencyBasis": "group_default"}}
-    assert bookings["neverTogether"] == {"duetto": [["room_type_name", "segment"], ["room_type_name", "macro_segment"]]}
+    assert bookings["neverTogether"] == {"compact": [["room_type_name", "segment"], ["room_type_name", "macro_segment"]]}
     assert "API does not refuse such a query today" in concepts[BOOKINGS_REVENUE]["definition"]
     assert concepts["hotel.market.property_revenue"]["aggregation"]["sumOverByDataset"] == {
         "flagship": ["night", "macro_segment"], "showcase": ["night", "macro_segment"], "matched": ["night"]}
@@ -529,8 +529,8 @@ def test_revenue_states_how_it_adds_up() -> None:
     ({"onlyIf": {"nite": {"currencyBasis": "group_default"}}}, "onlyIf names nite"),
     ({"onlyIf": {"property": {"currencyBasis": "grp"}}}, "onlyIf needs currencyBasis grp"),
     ({"onlyIf": {"property": "group_default"}}, "onlyIf"),
-    ({"neverTogether": {"duetto": [["segment"]]}}, "neverTogether"),
-    ({"neverTogether": {"duetto": [["rate_plan", "segment"]]}}, "neverTogether names rate_plan"),
+    ({"neverTogether": {"compact": [["segment"]]}}, "neverTogether"),
+    ({"neverTogether": {"compact": [["rate_plan", "segment"]]}}, "neverTogether names rate_plan"),
     ({"neverTogether": {"duett": [["night", "property"]]}}, "not summable on duett"),
 ])
 def test_malformed_sum_limits_are_rejected(tmp_path: Path, change: Node, message: str) -> None:
@@ -545,7 +545,7 @@ def test_malformed_sum_limits_are_rejected(tmp_path: Path, change: Node, message
 
 def test_capacity_has_no_per_dataset_limit(tmp_path: Path) -> None:
     def plant(_: Node, k: Node) -> None:
-        k["concepts"][BOOKINGS_CAPACITY[1]]["aggregation"] = {"kind": "sum", "sumOverByDataset": {"duetto": ["night"]}}
+        k["concepts"][BOOKINGS_CAPACITY[1]]["aggregation"] = {"kind": "sum", "sumOverByDataset": {"compact": ["night"]}}
     assert_only(lint_planted(tmp_path, plant), "CATALOG:", BOOKINGS_CAPACITY[1], "sumOverByDataset")
 
 

@@ -13,6 +13,7 @@ DIALECTS = ("https://json-schema.org/draft/2020-12/schema", "https://spec.openap
 SCALAR = "scalar"  # text, a number, true, false or null
 SCALARS = "scalars"  # a scalar or a list of scalars
 DATA = "data"  # free example data; it must not hold a measure
+BINDING = "binding"  # an `x-action`; linter/binding.py checks its form
 BODY_DATA = "body data"  # an example of a body; linter/examples.py checks its measures
 LEAVES = {SCALAR, SCALARS, DATA, BODY_DATA}
 
@@ -65,7 +66,7 @@ OBJECTS: dict[str, dict[str, str]] = {
         "operation", "get", "put", "post", "delete", "options", "head", "patch", "trace"),
     "operation": _all(SCALAR, "operationId", "summary", "description", "deprecated") | {
         "tags": SCALARS, "security": "security", "parameters": "parameters", "requestBody": "request body",
-        "responses": "responses", "callbacks": "callbacks"},
+        "responses": "responses", "callbacks": "callbacks", "x-action": BINDING},
     "components": {
         "schemas": "component schemas", "responses": "component responses", "parameters": "component parameters",
         "requestBodies": "component request bodies", "headers": "component headers",

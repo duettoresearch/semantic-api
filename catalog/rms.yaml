@@ -1,0 +1,260 @@
+# Catalog of actions in a hotel revenue management system (RMS). Rules: docs/profile.md.
+# Unreleased draft: ids become permanent at the first release. Everything here is synthetic.
+# The measures are in revpar.yaml. This file has actions and entities only.
+version: 0.1.0
+actors: [analyst, manager]
+permissions: [pricing.read, pricing.publish, forecast.read, forecast.write, forecast.publish, forecast.erase, job.read]
+problems:
+  permission_denied: {type: "https://example.org/problems/permission-denied"}
+  state_conflict: {type: "https://example.org/problems/state-conflict"}
+  precondition_failed: {type: "https://example.org/problems/precondition-failed"}
+  precondition_required: {type: "https://example.org/problems/precondition-required"}
+  key_missing: {type: "https://example.org/problems/key-missing"}
+  key_in_progress: {type: "https://example.org/problems/key-in-progress"}
+  key_reused: {type: "https://example.org/problems/key-reused"}
+  stale_revision: {type: "https://example.org/problems/stale-revision", status: 409}
+concepts:
+  hotel.pricing.rate_recommendation:
+    revision: 1
+    label: Rate recommendation
+    definition: A price that the system recommends for one room type and one night.
+    states: [proposed, published]
+  hotel.pricing.rate_check:
+    revision: 1
+    label: Rate check
+    definition: Whether one rate is within the limits of the hotel. It is computed for one call and not kept.
+  hotel.demand.forecast:
+    revision: 1
+    label: Demand forecast
+    definition: The expected demand for one period.
+    states: [draft, published, withdrawn]
+  hotel.demand.forecast_history:
+    revision: 1
+    label: Forecast history
+    definition: The earlier versions of one forecast.
+  hotel.system.job:
+    revision: 1
+    label: Job
+    definition: The progress of one accepted action.
+    states: [pending, effective, rejected, failed]
+
+  hotel.pricing.rate_recommendation.read:
+    revision: 1
+    label: Read a rate recommendation
+    definition: >-
+      Returns one recommendation, proposed or published.
+    broader: hotel.pricing.rate_recommendation
+    action:
+      target: hotel.pricing.rate_recommendation
+      scope: one
+      effect: read
+      actors: [analyst, manager]
+      permissions: [pricing.read]
+      inputs: {}
+      result: {cardinality: one, concept: hotel.pricing.rate_recommendation}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  # The same inputs as publish. This one keeps nothing.
+  hotel.pricing.rate_recommendation.simulate:
+    revision: 1
+    label: Simulate a rate
+    definition: >-
+      Returns whether a rate is within the limits of the hotel. It keeps nothing and changes no system.
+    broader: hotel.pricing.rate_recommendation
+    action:
+      target: hotel.pricing.rate_recommendation
+      scope: one
+      effect: compute
+      actors: [analyst, manager]
+      permissions: [pricing.read]
+      inputs: {rate: {required: true}, revision: {required: true}}
+      result: {cardinality: one, concept: hotel.pricing.rate_check}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: [stale_revision]
+
+  hotel.pricing.rate_recommendation.publish:
+    revision: 1
+    label: Publish a rate
+    definition: >-
+      Makes a rate the current one and sends it to the reservation system. It is
+      effective when that system has confirmed the rate.
+    broader: hotel.pricing.rate_recommendation
+    action:
+      target: hotel.pricing.rate_recommendation
+      scope: one
+      effect: transition
+      actors: [analyst, manager]
+      permissions: [pricing.publish, job.read]
+      inputs: {rate: {required: true}, revision: {required: true}}
+      from: [proposed]
+      to: published
+      result: {cardinality: one, concept: hotel.pricing.rate_recommendation}
+      sideEffects: [{kind: external_system_updated}]
+      completion: deferred
+      repeat: same_effect
+      errors: [stale_revision]
+
+  hotel.demand.forecast.read:
+    revision: 1
+    label: Read a forecast
+    definition: >-
+      Returns one forecast in any state.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: read
+      actors: [analyst, manager]
+      permissions: [forecast.read]
+      inputs: {}
+      result: {cardinality: one, concept: hotel.demand.forecast}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  hotel.demand.forecast.replace:
+    revision: 1
+    label: Replace a draft forecast
+    definition: >-
+      Sets all values of a draft forecast.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: replace
+      actors: [analyst, manager]
+      permissions: [forecast.write]
+      inputs: {values: {required: true}}
+      from: [draft]
+      result: {cardinality: one, concept: hotel.demand.forecast}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  hotel.demand.forecast.annotate:
+    revision: 1
+    label: Annotate a forecast
+    definition: >-
+      Changes the note of a forecast and nothing else.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: modify
+      actors: [analyst, manager]
+      permissions: [forecast.write]
+      inputs: {note: {required: false}}
+      result: {cardinality: one, concept: hotel.demand.forecast}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  hotel.demand.forecast.publish:
+    revision: 1
+    label: Publish a forecast
+    definition: >-
+      Makes a draft the current forecast and sends it to the planning system. It is
+      effective when that system has confirmed the forecast.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: transition
+      actors: [analyst, manager]
+      permissions: [forecast.publish, job.read]
+      inputs: {revision: {required: true}}
+      from: [draft]
+      to: published
+      result: {cardinality: one, concept: hotel.demand.forecast}
+      sideEffects: [{kind: external_system_updated}]
+      completion: deferred
+      repeat: same_effect
+      errors: [stale_revision]
+
+  # Withdraw destroys nothing. Erase history destroys the earlier versions.
+  hotel.demand.forecast.withdraw:
+    revision: 1
+    label: Withdraw a forecast
+    definition: >-
+      Takes a published forecast out of use. The forecast and its history stay readable.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: retire
+      actors: [analyst, manager]
+      permissions: [forecast.publish]
+      inputs: {}
+      from: [published]
+      to: withdrawn
+      result: {cardinality: none}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  hotel.demand.forecast.read_history:
+    revision: 1
+    label: Read the history of a forecast
+    definition: >-
+      Returns the earlier versions of one forecast.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: read
+      actors: [analyst, manager]
+      permissions: [forecast.read]
+      inputs: {}
+      result: {cardinality: many, concept: hotel.demand.forecast_history}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  hotel.demand.forecast.erase_history:
+    revision: 1
+    label: Erase the history of a forecast
+    definition: >-
+      Destroys the earlier versions of one forecast. It cannot be undone. The forecast stays.
+    broader: hotel.demand.forecast
+    action:
+      target: hotel.demand.forecast
+      scope: one
+      effect: erase
+      actors: [analyst, manager]
+      permissions: [forecast.erase]
+      inputs: {}
+      erases: [hotel.demand.forecast_history]
+      result: {cardinality: none}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []
+
+  hotel.system.job.read:
+    revision: 1
+    label: Read a job
+    definition: >-
+      Returns the progress of one accepted action.
+    broader: hotel.system.job
+    action:
+      target: hotel.system.job
+      scope: one
+      effect: read
+      actors: [analyst, manager]
+      permissions: [job.read]
+      inputs: {}
+      result: {cardinality: one, concept: hotel.system.job}
+      sideEffects: []
+      completion: immediate
+      repeat: same_effect
+      errors: []

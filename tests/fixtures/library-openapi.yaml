@@ -1,0 +1,299 @@
+# Clean contract of the invented library. It binds every action of library-catalog.yaml. All data is synthetic.
+openapi: 3.1.2
+info:
+  title: Library loans API (synthetic example)
+  version: 0.1.0
+security:
+  - bearer: []
+paths:
+  /loans:
+    post:
+      operationId: borrowItem
+      x-action:
+        id: library.loan.borrow
+        inputs: {item: {in: body, name: item}, member: {in: body, name: member}}
+        idempotencyKey: required
+      parameters:
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item, member]
+              properties: {item: {type: string}, member: {type: string}}
+            example: {item: item-7, member: member-3}
+      responses:
+        "201":
+          description: The new loan
+          content: &loan
+            application/json:
+              schema: {$ref: "#/components/schemas/Loan"}
+              example: {id: loan-12, state: on_loan, dueDate: "2030-03-08"}
+        "400": {$ref: "#/components/responses/KeyMissing"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: The item is lent already, or the first call with this key still runs
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type]
+                properties:
+                  type:
+                    type: string
+                    enum: ["https://example.org/problems/item-unavailable",
+                           "https://example.org/problems/key-in-progress"]
+        "422": {$ref: "#/components/responses/KeyReused"}
+  /loans/{loanId}:
+    parameters:
+      - {$ref: "#/components/parameters/LoanId"}
+    get:
+      operationId: getLoan
+      x-action: {id: library.loan.read, target: loanId}
+      responses:
+        "200":
+          description: One loan, and what this caller may do with it now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [availableActions]
+                allOf:
+                  - {$ref: "#/components/schemas/Loan"}
+                properties:
+                  availableActions:
+                    type: array
+                    items:
+                      type: object
+                      required: [action, available]
+                      properties:
+                        action:
+                          type: string
+                          enum: [library.loan.correct, library.loan.erase, library.loan.renew, library.loan.return,
+                                 library.loan.recall]
+                        available: {type: boolean}
+                        reason: {type: string, enum: [state, unspecified]}
+                        href: {type: string, format: uri-reference}
+              example:  # a returned loan, for a member without loan.admin
+                id: loan-12
+                state: returned
+                dueDate: "2030-03-08"
+                availableActions:
+                  - {action: library.loan.correct, available: false, reason: state}
+                  - {action: library.loan.renew, available: false, reason: state}
+                  - {action: library.loan.return, available: false, reason: state}
+                  - {action: library.loan.recall, available: false, reason: state}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    head:
+      operationId: headLoan
+      x-action: {id: library.loan.read, target: loanId}
+      responses:
+        "200": {description: The loan exists}
+        "403": {description: No permission}
+    options:
+      operationId: optionsLoan
+      x-action: {protocol: options}
+      security: []
+      responses:
+        "204": {description: The methods of this URI}
+    put:
+      operationId: correctLoan
+      x-action:
+        id: library.loan.correct
+        target: loanId
+        inputs: {due_date: {in: body, name: dueDate}}
+        ifMatch: required
+      parameters:
+        - {name: If-Match, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoanCorrection"}
+      responses:
+        "200": {description: The corrected loan, content: *loan}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/StateConflict"}
+        "412":
+          description: The loan has changed since it was read
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type]
+                properties:
+                  type: {type: string, enum: ["https://example.org/problems/precondition-failed"]}
+        "428":
+          description: If-Match is missing
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type]
+                properties:
+                  type: {type: string, enum: ["https://example.org/problems/precondition-required"]}
+    delete:
+      operationId: eraseLoan
+      x-action: {id: library.loan.erase, target: loanId}
+      responses:
+        "204": {description: The record is destroyed}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /loans/{loanId}:renew:
+    post:
+      operationId: renewLoan
+      x-action:
+        id: library.loan.renew
+        target: loanId
+        inputs: {days: {in: body, name: days}}
+        idempotencyKey: required
+      parameters:
+        - {$ref: "#/components/parameters/LoanId"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {days: {type: integer, minimum: 1}}
+      responses:
+        "200": {description: The renewed loan, content: *loan}
+        "400": {$ref: "#/components/responses/KeyMissing"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: The loan is returned or cannot be renewed again, or the first call with this key still runs
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type]
+                properties:
+                  type:
+                    type: string
+                    enum: ["https://example.org/problems/renewal-limit", "https://example.org/problems/state-conflict",
+                           "https://example.org/problems/key-in-progress"]
+        "422": {$ref: "#/components/responses/KeyReused"}
+  /loans/{loanId}/return:
+    post:
+      operationId: returnLoan
+      x-action: {id: library.loan.return, target: loanId}
+      parameters:
+        - {$ref: "#/components/parameters/LoanId"}
+      responses:
+        "200": {description: The returned loan, content: *loan}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/StateConflict"}
+  /loans/{loanId}:recall:
+    post:
+      operationId: recallLoan
+      x-action: {id: library.loan.recall, target: loanId, idempotencyKey: required, monitor: getJob}
+      parameters:
+        - {$ref: "#/components/parameters/LoanId"}
+        - {$ref: "#/components/parameters/IdempotencyKey"}
+      responses:
+        "202":
+          description: The recall is accepted. The job tells when it is effective
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Accepted"}
+              example: {status: accepted, monitor: /jobs/job-42}
+        "400": {$ref: "#/components/responses/KeyMissing"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: The loan is returned or a recall is pending, or the first call with this key still runs
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                required: [type]
+                properties:
+                  type:
+                    type: string
+                    enum: ["https://example.org/problems/state-conflict",
+                           "https://example.org/problems/key-in-progress"]
+        "422": {$ref: "#/components/responses/KeyReused"}
+  /jobs/{jobId}:
+    get:
+      operationId: getJob
+      x-action: {id: library.job.read, target: jobId}
+      parameters:
+        - {name: jobId, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The progress of the accepted action
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Job"}
+              example: {status: effective, effectiveAt: "2030-03-08T09:15:00Z"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    LoanId: {name: loanId, in: path, required: true, schema: {type: string}}
+    IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+  responses:
+    Forbidden:
+      description: The caller has no permission
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/permission-denied"]}
+              title: {type: string}
+    KeyMissing:
+      description: Idempotency-Key is missing
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/key-missing"]}
+    KeyReused:
+      description: The key belongs to another payload
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/key-reused"]}
+    StateConflict:
+      description: The loan is not in a state that allows the call
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type]
+            properties:
+              type: {type: string, enum: ["https://example.org/problems/state-conflict"]}
+  schemas:
+    Loan:
+      type: object
+      required: [id, state, dueDate]
+      properties:
+        id: {type: string}
+        state: {type: string, enum: [on_loan, returned]}
+        dueDate: {type: string, format: date}
+    LoanCorrection:
+      type: object
+      required: [dueDate]
+      properties:
+        dueDate: {type: string, format: date}
+    Accepted:
+      type: object
+      required: [status, monitor]
+      properties:
+        status: {type: string, enum: [accepted]}
+        monitor: {type: string, format: uri-reference}
+    Job:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [pending, effective, rejected, failed]}
+        effectiveAt: {type: string, format: date-time}
+        problem: {type: object, properties: {type: {type: string}}}
